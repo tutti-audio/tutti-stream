@@ -42,6 +42,29 @@ Why things are as they are. The behaviour itself is in the documentation of each
   is freed on the audio side. There is no loom model of them: the only shared state is the rings, and `rtrb` is not
   built on loom's atomics.
 
+### The queue's following reader
+
+What a caller is promised:
+
+1. For reads of the length prepared for, a target that covers the read's input, the largest burst
+   between two reads and a second of drift, in a queue with room for one burst above it, gives no
+   gap and refuses no push.
+2. A longer read raises the target and silences nothing, unless the queue has less than that read
+   takes.
+3. `TooLong` means the queue cannot hold what the read takes.
+
+- **The caller states the burst**, and the reader does not learn it. What counts is all that
+  arrives between two reads, in however many pushes, and whoever drives the writer knows that
+  before the first one.
+- **The target only rises** because a read of a length that came once comes again. The price is
+  delay, which the lead readings state.
+- **A rise moves the drift loop's set point with it.** Left where it was, the loop would drain the
+  queue back to the old depth.
+- **A refused push lowers what the reader is after**, since a queue with too little room never
+  gets there. Before there is a set point, the next start waits for less. After, only a reader that
+  reads as slowly as it can lowers it: a reader that stalls also fills its queue, and would
+  otherwise lose depth at each stall with nothing to give it back.
+
 ### Sources and conversion
 
 - A source at another rate is converted before it plays, as a value the app runs, or read at the other rate as it
