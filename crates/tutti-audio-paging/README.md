@@ -1,7 +1,7 @@
-# tutti-dsp-paging
+# tutti-audio-paging
 
 [![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
-[![rust 1.100+](https://img.shields.io/badge/rust-1.100%2B-orange.svg)](https://github.com/tutti-audio/tutti-dsp/blob/main/Cargo.toml)
+[![rust 1.100+](https://img.shields.io/badge/rust-1.100%2B-orange.svg)](https://github.com/tutti-audio/tutti-stream/blob/main/Cargo.toml)
 
 Play recordings too long to keep in memory, loading them from disk a piece at a time.
 
@@ -14,17 +14,17 @@ Play recordings too long to keep in memory, loading them from disk a piece at a 
 
 ```toml
 [dependencies]
-tutti-dsp-paging = { git = "https://github.com/tutti-audio/tutti-dsp" }
+tutti-audio-paging = { git = "https://github.com/tutti-audio/tutti-stream" }
 ```
 
 One page of a sample is loaded on one side and read on the other (in one thread here):
 
 ```rust
 use core::num::NonZeroUsize;
-use tutti_dsp_paging::tutti_buffers::ChannelCount;
-use tutti_dsp_paging::tutti_dsp_sample::FrameAccess;
-use tutti_dsp_paging::tutti_units::Samples;
-use tutti_dsp_paging::{Page, PageShape, Step, paging};
+use tutti_audio_paging::tutti_buffers::ChannelCount;
+use tutti_audio_paging::tutti_dsp_sample::FrameAccess;
+use tutti_audio_paging::tutti_units::Samples;
+use tutti_audio_paging::{Page, PageShape, Step, paging};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // A mono sample of 100 frames in pages of 16, with two slots.
@@ -51,12 +51,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-The [documentation of the crate](https://github.com/tutti-audio/tutti-dsp/blob/main/crates/tutti-dsp-paging/src/lib.rs) says which type to use for what. Build it with `cargo doc --open -p tutti-dsp-paging`.
+The [documentation of the crate](https://github.com/tutti-audio/tutti-stream/blob/main/crates/tutti-audio-paging/src/lib.rs) says which type to use for what. Build it with `cargo doc --open -p tutti-audio-paging`.
 
 The crate is `no_std` (with `alloc`). The optional `serde` feature saves and loads streaming settings. It needs Rust 1.100 or later; that minimum is raised only in a minor release.
 
 ## License
 
-Licensed under either of [Apache License, Version 2.0](https://github.com/tutti-audio/tutti-dsp/blob/main/LICENSE-APACHE) or [MIT license](https://github.com/tutti-audio/tutti-dsp/blob/main/LICENSE-MIT) at your option.
+Licensed under either of [Apache License, Version 2.0](https://github.com/tutti-audio/tutti-stream/blob/main/LICENSE-APACHE) or [MIT license](https://github.com/tutti-audio/tutti-stream/blob/main/LICENSE-MIT) at your option.
 
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in these crates by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.

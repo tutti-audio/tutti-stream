@@ -21,7 +21,7 @@ use crate::{Page, PageShape};
 /// ```
 /// # use core::num::NonZeroUsize;
 /// # use tutti_buffers::ChannelCount;
-/// # use tutti_dsp_paging::{Page, PageShape, Step, paging};
+/// # use tutti_audio_paging::{Page, PageShape, Step, paging};
 /// # use tutti_units::Samples;
 /// # let shape = PageShape::new(Samples::new(100), ChannelCount::MONO, NonZeroUsize::new(16).unwrap())?;
 /// # let (mut planner, mut slots) = paging::<f32>(shape, NonZeroUsize::new(2).unwrap(), 0);

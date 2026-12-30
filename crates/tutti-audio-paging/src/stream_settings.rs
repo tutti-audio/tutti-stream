@@ -16,7 +16,7 @@ use tutti_units::Seconds;
 /// # Examples
 ///
 /// ```
-/// use tutti_dsp_paging::Lead;
+/// use tutti_audio_paging::Lead;
 /// use tutti_units::Seconds;
 ///
 /// assert_eq!(Lead::default().get(), Seconds::new(0.100));
@@ -71,7 +71,7 @@ impl From<Lead> for Seconds {
 /// # Examples
 ///
 /// ```
-/// use tutti_dsp_paging::{Lead, LeadError};
+/// use tutti_audio_paging::{Lead, LeadError};
 /// use tutti_units::Seconds;
 ///
 /// assert_eq!(Lead::try_from(Seconds::new(0.0)), Err(LeadError(Seconds::new(0.0))));
@@ -99,7 +99,7 @@ const OPEN_FILES: NonZeroUsize = NonZeroUsize::new(128).unwrap();
 /// # Examples
 ///
 /// ```
-/// use tutti_dsp_paging::{Lead, StreamSettings};
+/// use tutti_audio_paging::{Lead, StreamSettings};
 ///
 /// let settings = StreamSettings::default();
 /// assert_eq!(settings.lead, Lead::default());

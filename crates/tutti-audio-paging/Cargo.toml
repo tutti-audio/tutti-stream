@@ -1,5 +1,5 @@
 [package]
-name = "tutti-dsp-paging"
+name = "tutti-audio-paging"
 version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
@@ -7,7 +7,7 @@ description = "Play recordings too long to keep in memory, loading them from dis
 license.workspace = true
 repository.workspace = true
 readme = "README.md"
-keywords = ["audio", "dsp", "sampler", "streaming", "no_std"]
+keywords = ["audio", "paging", "sampler", "streaming", "no_std"]
 categories = ["multimedia::audio", "no-std"]
 exclude.workspace = true
 

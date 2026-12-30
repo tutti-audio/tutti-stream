@@ -2,8 +2,8 @@ use core::num::NonZeroUsize;
 use std::collections::VecDeque;
 
 use assert_no_alloc::assert_no_alloc;
+use tutti_audio_paging::{Page, PageShape, Step, Swap, paging};
 use tutti_buffers::ChannelCount;
-use tutti_dsp_paging::{Page, PageShape, Step, Swap, paging};
 use tutti_dsp_sample::FrameAccess;
 use tutti_units::Samples;
 

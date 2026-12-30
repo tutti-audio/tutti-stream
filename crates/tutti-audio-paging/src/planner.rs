@@ -134,7 +134,7 @@ impl<S: Sample> Planner<S> {
     /// ```
     /// # use core::num::NonZeroUsize;
     /// # use tutti_buffers::ChannelCount;
-    /// # use tutti_dsp_paging::{Page, PageShape, Step, paging};
+    /// # use tutti_audio_paging::{Page, PageShape, Step, paging};
     /// # use tutti_units::Samples;
     /// # let shape = PageShape::new(Samples::new(100), ChannelCount::MONO, NonZeroUsize::new(16).unwrap())?;
     /// # let (mut planner, _slots) = paging::<f32>(shape, NonZeroUsize::new(2).unwrap(), 0);
@@ -182,7 +182,7 @@ impl<S: Sample> Planner<S> {
     /// ```
     /// # use core::num::NonZeroUsize;
     /// # use tutti_buffers::ChannelCount;
-    /// # use tutti_dsp_paging::{Page, PageShape, Step, paging};
+    /// # use tutti_audio_paging::{Page, PageShape, Step, paging};
     /// # use tutti_units::Samples;
     /// # let shape = PageShape::new(Samples::new(100), ChannelCount::MONO, NonZeroUsize::new(16).unwrap())?;
     /// # let (mut planner, mut slots) = paging::<f32>(shape, NonZeroUsize::new(2).unwrap(), 0);
@@ -357,14 +357,14 @@ impl<S: Sample> Plan<'_, S> {
     /// ```
     /// # use core::num::NonZeroUsize;
     /// # use tutti_buffers::ChannelCount;
-    /// # use tutti_dsp_paging::{PageShape, Refused, paging};
+    /// # use tutti_audio_paging::{PageShape, Refused, paging};
     /// # use tutti_units::Samples;
     /// # let shape = PageShape::new(Samples::new(100), ChannelCount::MONO, NonZeroUsize::new(16).unwrap())?;
     /// # let (mut planner, _slots) = paging::<f32>(shape, NonZeroUsize::new(2).unwrap(), 0);
     /// let mut plan = planner.plan();
     /// let refused = plan.ahead(&[Samples::new(0)..Samples::new(48)]);
     /// assert_eq!(refused, Err(Refused { frame: Samples::new(32) }));
-    /// # Ok::<(), tutti_dsp_paging::ShapeError>(())
+    /// # Ok::<(), tutti_audio_paging::ShapeError>(())
     /// ```
     pub fn ahead(&mut self, spans: &[Range<Samples>]) -> Result<(), Refused> {
         self.planner.want(spans, false)
@@ -385,7 +385,7 @@ impl<S: Sample> Plan<'_, S> {
     /// ```
     /// # use core::num::NonZeroUsize;
     /// # use tutti_buffers::ChannelCount;
-    /// # use tutti_dsp_paging::{PageShape, paging};
+    /// # use tutti_audio_paging::{PageShape, paging};
     /// # use tutti_units::Samples;
     /// # let shape = PageShape::new(Samples::new(100), ChannelCount::MONO, NonZeroUsize::new(16).unwrap())?;
     /// # let (mut planner, _slots) = paging::<f32>(shape, NonZeroUsize::new(2).unwrap(), 1);
@@ -394,7 +394,7 @@ impl<S: Sample> Plan<'_, S> {
     /// assert!(plan.target(&[Samples::new(0)..Samples::new(16)]).is_ok());
     /// // Another page does not fit.
     /// assert!(plan.target(&[Samples::new(64)..Samples::new(80)]).is_err());
-    /// # Ok::<(), tutti_dsp_paging::ShapeError>(())
+    /// # Ok::<(), tutti_audio_paging::ShapeError>(())
     /// ```
     pub fn target(&mut self, spans: &[Range<Samples>]) -> Result<(), Refused> {
         let planner = &mut *self.planner;
@@ -495,7 +495,7 @@ impl<S: Sample> Filling<'_, S> {
     /// ```
     /// # use core::num::NonZeroUsize;
     /// # use tutti_buffers::ChannelCount;
-    /// # use tutti_dsp_paging::{Page, PageShape, Step, paging};
+    /// # use tutti_audio_paging::{Page, PageShape, Step, paging};
     /// # use tutti_dsp_sample::FrameAccess;
     /// # use tutti_units::Samples;
     /// # let shape = PageShape::new(Samples::new(100), ChannelCount::MONO, NonZeroUsize::new(16).unwrap())?;
@@ -534,7 +534,7 @@ impl<S: Sample> Filling<'_, S> {
     /// ```
     /// # use core::num::NonZeroUsize;
     /// # use tutti_buffers::ChannelCount;
-    /// # use tutti_dsp_paging::{Page, PageShape, Step, paging};
+    /// # use tutti_audio_paging::{Page, PageShape, Step, paging};
     /// # use tutti_units::Samples;
     /// # let shape = PageShape::new(Samples::new(100), ChannelCount::MONO, NonZeroUsize::new(16).unwrap())?;
     /// # let (mut planner, _slots) = paging::<f32>(shape, NonZeroUsize::new(2).unwrap(), 0);
@@ -569,7 +569,7 @@ impl<S: Sample> Emptying<'_, S> {
     /// ```
     /// # use core::num::NonZeroUsize;
     /// # use tutti_buffers::ChannelCount;
-    /// # use tutti_dsp_paging::{Page, PageShape, Step, paging};
+    /// # use tutti_audio_paging::{Page, PageShape, Step, paging};
     /// # use tutti_units::Samples;
     /// # let shape = PageShape::new(Samples::new(100), ChannelCount::MONO, NonZeroUsize::new(16).unwrap())?;
     /// # let (mut planner, mut slots) = paging::<f32>(shape, NonZeroUsize::new(2).unwrap(), 0);

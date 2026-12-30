@@ -26,10 +26,10 @@
 //!
 //! ```
 //! use core::num::NonZeroUsize;
-//! use tutti_dsp_paging::tutti_buffers::ChannelCount;
-//! use tutti_dsp_paging::tutti_dsp_sample::FrameAccess;
-//! use tutti_dsp_paging::tutti_units::Samples;
-//! use tutti_dsp_paging::{Page, PageShape, Step, paging};
+//! use tutti_audio_paging::tutti_buffers::ChannelCount;
+//! use tutti_audio_paging::tutti_dsp_sample::FrameAccess;
+//! use tutti_audio_paging::tutti_units::Samples;
+//! use tutti_audio_paging::{Page, PageShape, Step, paging};
 //!
 //! // A mono sample of 100 frames in pages of 16, with two slots.
 //! let shape = PageShape::new(Samples::new(100), ChannelCount::MONO, NonZeroUsize::new(16).unwrap())?;
@@ -150,12 +150,12 @@ use tutti_buffers::Sample;
 /// ```
 /// # use core::num::NonZeroUsize;
 /// # use tutti_buffers::ChannelCount;
-/// # use tutti_dsp_paging::{PageShape, paging};
+/// # use tutti_audio_paging::{PageShape, paging};
 /// # use tutti_units::Samples;
 /// # let shape = PageShape::new(Samples::new(100), ChannelCount::MONO, NonZeroUsize::new(16).unwrap())?;
 /// let (planner, slots) = paging::<f32>(shape, NonZeroUsize::new(2).unwrap(), 1);
 /// assert_eq!((planner.slots(), slots.slots()), (3, 3));
-/// # Ok::<(), tutti_dsp_paging::ShapeError>(())
+/// # Ok::<(), tutti_audio_paging::ShapeError>(())
 /// ```
 #[must_use]
 pub fn paging<S: Sample>(

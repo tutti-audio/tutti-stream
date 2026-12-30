@@ -1,0 +1,12 @@
+# release-plz opens a release PR that bumps the version and changelog of each crate that changed,
+# checks each bump with cargo-semver-checks, and publishes the crates in dependency order once that
+# PR merges. The versions are independent: each crate has its own changelog and its own tag.
+#
+# Order: the crates depend on crates of other tutti-audio repositories, git dependencies until they
+# are published, and crates.io refuses a crate with a git dependency. Release those first.
+[workspace]
+changelog_update = true
+semver_check = true
+git_release_enable = true
+git_tag_name = "{{ package }}-v{{ version }}"
+git_release_name = "{{ package }}-v{{ version }}"

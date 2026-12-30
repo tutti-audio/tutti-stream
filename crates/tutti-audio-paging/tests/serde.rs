@@ -5,7 +5,7 @@
 
 use std::num::NonZeroUsize;
 
-use tutti_dsp_paging::{Lead, StreamSettings};
+use tutti_audio_paging::{Lead, StreamSettings};
 use tutti_units::Seconds;
 
 #[test]

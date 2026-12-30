@@ -21,7 +21,7 @@ pub(crate) const NONE: u32 = u32::MAX;
 /// ```
 /// use core::num::NonZeroUsize;
 /// use tutti_buffers::ChannelCount;
-/// use tutti_dsp_paging::{PageShape, ShapeError};
+/// use tutti_audio_paging::{PageShape, ShapeError};
 /// use tutti_units::Samples;
 ///
 /// let frames = Samples::new(100);
@@ -146,13 +146,13 @@ impl PageShape {
 /// ```
 /// # use core::num::NonZeroUsize;
 /// # use tutti_buffers::ChannelCount;
-/// # use tutti_dsp_paging::{Page, PageShape};
+/// # use tutti_audio_paging::{Page, PageShape};
 /// # use tutti_units::Samples;
 /// # let shape = PageShape::new(Samples::new(100), ChannelCount::MONO, NonZeroUsize::new(16).unwrap())?;
 /// let page = Page::<f32>::new(shape);
 /// // Not filled yet: it has no frames.
 /// assert_eq!(page.frames(), Samples::ZERO..Samples::ZERO);
-/// # Ok::<(), tutti_dsp_paging::ShapeError>(())
+/// # Ok::<(), tutti_audio_paging::ShapeError>(())
 /// ```
 #[derive(Clone)]
 pub struct Page<S> {

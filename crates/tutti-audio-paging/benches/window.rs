@@ -5,9 +5,9 @@
 use std::hint::black_box;
 
 use criterion::{Criterion, criterion_group};
+use tutti_audio_paging::{AnyPage, PagedSample, SampleId, Window, WindowPlanner, WindowStep};
 use tutti_buffers::{ChannelCount, Planes, PlanesMut, SampleFormat};
 use tutti_dsp_interpolation::{Modulation, Offset, WindowedSinc};
-use tutti_dsp_paging::{AnyPage, PagedSample, SampleId, Window, WindowPlanner, WindowStep};
 use tutti_dsp_sample::{
     BandLimit, FrameAccess, Interpolation, ReadRate, SampleLayout, SampleReader,
 };

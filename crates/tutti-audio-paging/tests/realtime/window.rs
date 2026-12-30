@@ -2,11 +2,11 @@ use core::num::NonZeroUsize;
 use std::collections::VecDeque;
 
 use assert_no_alloc::assert_no_alloc;
-use tutti_buffers::{ChannelCount, Planes, PlanesMut, SampleFormat};
-use tutti_dsp_interpolation::{Modulation, Offset, WindowedSinc};
-use tutti_dsp_paging::{
+use tutti_audio_paging::{
     AnyPage, PageShape, PagedSample, SampleId, Window, WindowPlanner, WindowStep, WindowSwap,
 };
+use tutti_buffers::{ChannelCount, Planes, PlanesMut, SampleFormat};
+use tutti_dsp_interpolation::{Modulation, Offset, WindowedSinc};
 use tutti_dsp_sample::{
     BandLimit, Direction, FrameAccess, Interpolation, Loop, LoopMode, LoopType, ReadRate,
     SampleLayout, SampleReader,

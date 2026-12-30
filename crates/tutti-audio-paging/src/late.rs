@@ -28,7 +28,7 @@ enum State {
 /// A sound at a steady 1.0, then two absent frames:
 ///
 /// ```
-/// use tutti_dsp_paging::LateFade;
+/// use tutti_audio_paging::LateFade;
 ///
 /// let mut late = LateFade::<1>::default();
 /// let mut audio = [1.0f32, 0.0, 0.0];

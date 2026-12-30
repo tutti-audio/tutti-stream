@@ -1,7 +1,7 @@
 //! The late fade: a linear slide to silence over 64 frames and a fade back over 64, whatever the
 //! blocks.
 
-use tutti_dsp_paging::LateFade;
+use tutti_audio_paging::LateFade;
 
 /// A rising line, every value of it exact.
 fn signal() -> Vec<f32> {

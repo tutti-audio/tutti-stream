@@ -74,7 +74,7 @@ page_samples!(i16 => I16, I24 => I24, i32 => I32, f32 => F32);
 ///
 /// ```
 /// use tutti_buffers::SampleFormat;
-/// use tutti_dsp_paging::AnyPage;
+/// use tutti_audio_paging::AnyPage;
 ///
 /// let page = AnyPage::new(SampleFormat::I16).unwrap();
 /// assert_eq!(page.format(), SampleFormat::I16);
@@ -150,7 +150,7 @@ impl AnyPage {
     ///
     /// ```
     /// use tutti_buffers::{ChannelCount, SampleFormat};
-    /// use tutti_dsp_paging::AnyPage;
+    /// use tutti_audio_paging::AnyPage;
     /// use tutti_units::Samples;
     ///
     /// let frames = Samples::new(1_000_000);
@@ -158,7 +158,7 @@ impl AnyPage {
     /// let stereo = AnyPage::shape(SampleFormat::F32, frames, ChannelCount::STEREO)?;
     /// assert_eq!(mono.page_frames(), Samples::new(16_384));
     /// assert_eq!(stereo.page_frames(), Samples::new(8_192));
-    /// # Ok::<(), tutti_dsp_paging::ShapeError>(())
+    /// # Ok::<(), tutti_audio_paging::ShapeError>(())
     /// ```
     pub fn shape(
         format: SampleFormat,
