@@ -8,6 +8,7 @@ mod follow;
 mod long;
 mod position;
 mod prepare;
+mod rhythm;
 mod support;
 mod threads;
 

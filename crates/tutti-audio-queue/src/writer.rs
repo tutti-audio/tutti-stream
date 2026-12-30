@@ -1,5 +1,6 @@
 //! The ring between the two ends, and the writer.
 
+use crate::pace::{Pace, PaceWriter, pace};
 use crate::position::{PositionWriter, positions};
 use crate::{Positions, PushError, WidthMismatch};
 use rtrb::{Consumer, Producer, RingBuffer};
@@ -34,6 +35,8 @@ pub struct Writer<F: Float> {
     positions: Positions,
     /// The frames the pushes so far wrote.
     accepted: u64,
+    /// The sizes it pushes, told to a following reader.
+    pace: PaceWriter,
 }
 
 impl<F: Float> Writer<F> {
@@ -169,6 +172,13 @@ impl<F: Float> Writer<F> {
         self.positions.clone()
     }
 
+    /// Notes a push of `count` frames that found no room, unless no room would ever do.
+    fn refuse(&mut self, count: usize) {
+        if count <= self.capacity.get() {
+            self.pace.refuse(count as u64);
+        }
+    }
+
     /// Writes `frames` to the queue, all of them or none.
     ///
     /// The samples are *interleaved*: left, right, left, right.
@@ -178,7 +188,9 @@ impl<F: Float> Writer<F> {
     /// Returns [`PushError::Full`] with `frames` if there is not room for all of them,
     /// [`PushError::Disconnected`] with `frames` if the reading end has been dropped, and
     /// [`PushError::Width`] if `frames` has another number of channels than [`map`](Self::map).
-    /// Nothing is written then, and nothing counts as lost.
+    /// Nothing is written then, and nothing counts as lost. A refusal as `Full` tells a
+    /// [following reader](crate::FollowReader#starting) that the queue can get no fuller before it
+    /// is read.
     ///
     /// # Examples
     ///
@@ -205,15 +217,21 @@ impl<F: Float> Writer<F> {
             return Err(PushError::Disconnected(frames));
         }
         let samples = frames.samples();
+        let count = samples.len() / self.map.channels().count().max(1);
+        let is_empty = self.remaining_capacity() == self.capacity;
         let Ok(mut chunk) = self.producer.write_chunk(samples.len()) else {
+            self.refuse(count);
             return Err(PushError::Full(frames));
         };
+        if count > 0 {
+            self.pace.accept(count as u64, is_empty);
+        }
         let (head, tail) = chunk.as_mut_slices();
         let (first, rest) = samples.split_at(head.len());
         head.copy_from_slice(first);
         tail.copy_from_slice(rest);
         chunk.commit_all();
-        self.accepted += (samples.len() / self.map.channels().count().max(1)) as u64;
+        self.accepted += count as u64;
         Ok(())
     }
 
@@ -248,9 +266,14 @@ impl<F: Float> Writer<F> {
         }
         let width = self.map.channels().count();
         let count = frames.frames().get();
+        let is_empty = self.remaining_capacity() == self.capacity;
         let Ok(mut chunk) = self.producer.write_chunk(count * width) else {
+            self.refuse(count);
             return Err(PushError::Full(frames));
         };
+        if count > 0 {
+            self.pace.accept(count as u64, is_empty);
+        }
         let (head, tail) = chunk.as_mut_slices();
         let mut places = head.iter_mut().chain(tail.iter_mut());
         for frame in 0..count {
@@ -297,10 +320,11 @@ pub(crate) fn ring<F: Float>(
     capacity: Samples,
     rate: SampleRate,
     losses: Counter<Samples>,
-) -> (Writer<F>, RingEnd<F>) {
+) -> (Writer<F>, RingEnd<F>, Pace) {
     let (producer, consumer) =
         RingBuffer::new(capacity.get().saturating_mul(map.channels().count()));
     let (position, reader) = positions();
+    let (pace_writer, pace_reader) = pace();
     let writer = Writer {
         producer,
         map,
@@ -309,13 +333,14 @@ pub(crate) fn ring<F: Float>(
         losses,
         positions: reader,
         accepted: 0,
+        pace: pace_writer,
     };
     let end = RingEnd {
         consumer,
         taken: 0,
         position,
     };
-    (writer, end)
+    (writer, end, pace_reader)
 }
 
 /// Moves `frames` frames from the front of `consumer` to the planes of `out` from frame `start`.

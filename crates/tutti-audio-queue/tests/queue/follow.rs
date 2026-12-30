@@ -412,13 +412,14 @@ fn a_new_start_keeps_the_ratio_the_loop_learned() {
 }
 
 /// A target under what a block reads cannot be kept: it is raised to the block at the top of the
-/// band and two frames (67 for 64), which the lead states, and a producer of a block at a time is
-/// then played without a loss.
+/// band and two frames (67 for 64) and a second of drift (48), which the lead states, and a producer
+/// of a block at a time is then played without a loss.
 #[test]
 fn a_target_under_a_block_is_raised_to_it() {
     let mut bench = Following::new(0, BLOCK);
-    assert_eq!(bench.readings.lead(), Samples::new(67) + OUTPUT_DELAY);
-    bench.push(67 + 1 - BLOCK, 0.5);
+    assert_eq!(bench.readings.lead(), Samples::new(67 + 48) + OUTPUT_DELAY);
+    // The first block raises the target by the size of the pushes, one block.
+    bench.push(67 + 48 + 1, 0.5);
     for _ in 0..500 {
         bench.push(BLOCK, 0.5);
         assert!(bench.rig.block(BLOCK)[0][BLOCK - 1] > 0.4);

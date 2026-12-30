@@ -1,6 +1,7 @@
 //! A queue as it is made: the writer, and the reading end before a reader is chosen.
 
 use crate::lend::Lender;
+use crate::pace::Pace;
 use crate::writer::{RingEnd, Writer, ring};
 use crate::{ExactEnd, FollowingEnd, Positions, QueueError};
 use tutti_buffers::{ChannelMap, Float};
@@ -49,7 +50,7 @@ pub fn queue<F: Float>(
     // The reader's writer of the count is opened from this each time a reader is prepared.
     let (losses, reading) = counter::<Samples>();
     drop(losses);
-    let (writer, ring) = ring(map, capacity, rate, reading.clone());
+    let (writer, ring, pace) = ring(map, capacity, rate, reading.clone());
     let end = ReadEnd {
         map,
         rate,
@@ -57,6 +58,7 @@ pub fn queue<F: Float>(
         positions: writer.positions(),
         ring: Lender::new(ring),
         losses: reading,
+        pace,
     };
     Ok((writer, end))
 }
@@ -78,6 +80,7 @@ pub struct ReadEnd<F: Float> {
     pub(crate) positions: Positions,
     pub(crate) ring: Lender<RingEnd<F>>,
     pub(crate) losses: Counter<Samples>,
+    pub(crate) pace: Pace,
 }
 
 impl<F: Float> ReadEnd<F> {

@@ -111,9 +111,9 @@ fn a_longer_read_with_its_input_queued_is_silent_once_at_the_most() {
     }
 }
 
-/// With the input of each read's own time not queued yet, the queue fills once to the raised
-/// target and then keeps up. That fill is the read and, above it, the room the target had above a
-/// read of the block, which the raised target keeps.
+/// With the input of each read's own time not queued yet, the queue runs out once, fills to the
+/// raised target and then keeps up. That gap is what the queue lacked and whole reads until it has
+/// the target: less than two reads and a write.
 #[test]
 fn a_longer_read_with_its_input_late_fills_once_and_then_keeps_up() {
     for long in [1024, 4096] {
@@ -123,8 +123,10 @@ fn a_longer_read_with_its_input_late_fills_once_and_then_keeps_up() {
         }
         let (_, all, late) = bench.run(long);
         assert_eq!(late, 0, "{long}");
-        let room = 512 - BLOCK_READS;
-        assert!(all > 0 && all <= long + room + 63, "{long}: {all} silent");
+        assert!(
+            all > 0 && all <= 2 * long + WRITE + 63,
+            "{long}: {all} silent"
+        );
         assert!(
             bench.readings.lead() > Samples::new(long),
             "the target was not raised"
@@ -132,8 +134,8 @@ fn a_longer_read_with_its_input_late_fills_once_and_then_keeps_up() {
     }
 }
 
-/// Reads longer than prepared whose lengths no write divides, at either drift: the room for a
-/// write above one block is kept above the longer read, so nothing lacks after the first fill.
+/// Reads longer than prepared whose lengths no write divides, at either drift: the raised target
+/// covers the read and a write, so nothing lacks after the one gap.
 #[test]
 fn a_longer_read_keeps_the_room_for_a_write() {
     for long in [1000, 1024, 1100, 2000, 3000, 4096] {
@@ -150,8 +152,7 @@ fn a_longer_read_keeps_the_room_for_a_write() {
                 let (_, all, late) = bench.run(long);
                 let which = format!("reads of {long}, writes of {write}, drift {drift}");
                 assert_eq!(late, 0, "{which}");
-                // The first fill: the longer read, the room for a write above it, the delay.
-                assert!(all <= long + write + 63, "{which}: {all} silent");
+                assert!(all <= 2 * long + write + 63, "{which}: {all} silent");
             }
         }
     }
@@ -219,7 +220,7 @@ fn a_read_of_another_width_is_refused_by_either_reader() {
 fn a_read_in_pieces_that_runs_dry_counts_all_it_lacked() {
     let (mut writer, end) =
         queue::<f32>(ChannelMap::MONO, Samples::new(4096), RATE).expect("the queue is made");
-    let mut end = end.follow(Samples::new(512));
+    let mut end = end.follow(Samples::new(832));
     let readings = end.readings();
     let mut reader = end
         .prepare(RATE, Samples::new(64))
@@ -230,8 +231,6 @@ fn a_read_in_pieces_that_runs_dry_counts_all_it_lacked() {
             .read(Frame::new(0), &mut out.as_planes_mut())
             .expect("served");
     };
-    // The longer read raises the target to 832: what it takes, 387, and the 445 that 512 had
-    // above a read of the block.
     read(384);
     writer.push(mono(&[0.5_f32; 833])).expect("there is room");
     // The start takes 385 frames and leaves 448; the next read leaves 64.

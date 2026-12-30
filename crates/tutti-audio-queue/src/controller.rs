@@ -304,6 +304,16 @@ impl FillController {
         self.restart();
     }
 
+    /// Moves the fill the loop keeps up by `frames`, or what it has averaged so far while it has
+    /// none, and keeps everything else: for a queue that is to run deeper from here on.
+    pub(crate) fn raise(&mut self, frames: Samples) {
+        let frames = frames.get() as f64;
+        match &mut self.set_point {
+            Some(set_point) => *set_point += frames,
+            None => self.sum += frames * self.span,
+        }
+    }
+
     /// Returns the ratio to read the next block at.
     ///
     /// `fill` is the number of samples in the queue now, and `block` the number of output samples
