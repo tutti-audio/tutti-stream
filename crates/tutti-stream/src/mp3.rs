@@ -10,7 +10,7 @@ use crate::open::refuse_later_parts;
 use crate::pcm::read_f32_decoder;
 use crate::{AudioSource, OpenError};
 
-/// A [`AudioSource`] of `f32` or `f64` over an MP3 file.
+/// An [`AudioSource`] of `f32` or `f64` over an MP3 file.
 ///
 /// It reads from any seekable reader, such as a file. The decoder computes in `f32`: a source of
 /// `f64` gives the same values, widened.

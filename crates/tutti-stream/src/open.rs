@@ -6,7 +6,7 @@ use tutti_buffers::SampleFormat;
 #[cfg(any(feature = "flac", feature = "mp3", feature = "vorbis"))]
 use tutti_units::Frame;
 
-/// The reason a file is not opened as a [`AudioSource`](crate::AudioSource).
+/// The reason a file is not opened as an [`AudioSource`](crate::AudioSource).
 ///
 /// `E` is the error type of the file's decoder.
 #[derive(Debug, thiserror::Error)]
