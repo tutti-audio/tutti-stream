@@ -1,7 +1,7 @@
 //! What a reading end refuses when a reader is prepared, and that one can be prepared again.
 
 use crate::support::{RATE, Rig, Setup, exact, following, mono, ramp};
-use tutti_audio_queue::QueueError;
+use tutti_audio_queue::{QueueError, queue};
 use tutti_buffers::ChannelMap;
 use tutti_units::{SampleRate, Samples};
 
@@ -136,4 +136,44 @@ fn a_refused_reader_leaves_the_queue_with_its_end() {
     let first = refusal(&mut end, RATE, 64);
     assert!(matches!(first, QueueError::TooSmall { .. }), "{first:?}");
     assert_eq!(refusal(&mut end, RATE, 64), first);
+}
+
+#[test]
+fn a_queue_of_more_bytes_than_memory_can_address_is_refused() {
+    for capacity in [usize::MAX, isize::MAX as usize / 4] {
+        let capacity = Samples::new(capacity);
+        let refused = queue::<f32>(ChannelMap::STEREO, capacity, RATE);
+        assert_eq!(refused.err(), Some(QueueError::TooLarge { capacity }));
+    }
+}
+
+/// Sizes no queue can hold are refused before anything is allocated for them.
+#[test]
+fn a_huge_block_or_target_is_refused() {
+    let (mut end, _writer, _readings) = following::<f32>(
+        ChannelMap::MONO,
+        Samples::new(4096),
+        RATE,
+        Samples::new(256),
+    );
+    for block in [4097, usize::MAX / 2, usize::MAX] {
+        assert_eq!(
+            refusal(&mut end, RATE, block),
+            QueueError::BlockTooLong {
+                block: Samples::new(block),
+                have: Samples::new(4096)
+            }
+        );
+    }
+    let (mut huge, _writer, _readings) = following::<f32>(
+        ChannelMap::MONO,
+        Samples::new(4096),
+        RATE,
+        Samples::new(usize::MAX),
+    );
+    let refused = refusal(&mut huge, RATE, 64);
+    assert!(
+        matches!(refused, QueueError::TooSmall { .. }),
+        "{refused:?}"
+    );
 }

@@ -59,7 +59,7 @@ impl Position {
     /// use tutti_audio_queue::tutti_units::{Frame, SampleRate, SampleSpan, Samples};
     ///
     /// let rate = SampleRate::HZ_48000;
-    /// let (mut writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(1024), rate);
+    /// let (mut writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(1024), rate)?;
     /// let mut reader = end.exact().prepare(rate)?;
     /// writer.push(Interleaved::mono(&[0.0; 100]))?;
     ///
@@ -97,7 +97,7 @@ impl Position {
 /// use tutti_audio_queue::tutti_units::{Frame, SampleRate, Samples};
 ///
 /// let rate = SampleRate::HZ_48000;
-/// let (mut writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(1024), rate);
+/// let (mut writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(1024), rate)?;
 /// let positions = writer.positions();
 /// assert!(positions.latest().is_none()); // nothing read yet
 ///

@@ -85,7 +85,7 @@ pub(crate) fn exact<F: Float>(
     capacity: Samples,
     rate: SampleRate,
 ) -> (Exact<F>, Writer<F>) {
-    let (writer, end) = queue(map, capacity, rate);
+    let (writer, end) = queue(map, capacity, rate).expect("the queue is made");
     let end = Exact {
         end: end.exact(),
         channels: map.channels(),
@@ -100,7 +100,7 @@ pub(crate) fn following<F: Float + rubato::Sample>(
     rate: SampleRate,
     target: Samples,
 ) -> (Followed<F>, Writer<F>, FollowReadings) {
-    let (writer, end) = queue(map, capacity, rate);
+    let (writer, end) = queue(map, capacity, rate).expect("the queue is made");
     let end = end.follow(target);
     let readings = end.readings();
     let end = Followed {

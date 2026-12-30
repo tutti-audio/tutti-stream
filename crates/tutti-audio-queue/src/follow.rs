@@ -33,12 +33,13 @@ pub const OUTPUT_DELAY: Samples = Samples::new(SINC_LEN / 2 - 1);
 /// use tutti_audio_queue::tutti_units::{SampleRate, Samples};
 /// use tutti_audio_queue::{ClockRatio, queue};
 ///
-/// let (_writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(4096), SampleRate::HZ_48000);
+/// let (_writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(4096), SampleRate::HZ_48000)?;
 /// let readings = end.follow(Samples::new(1024)).readings();
 /// assert_eq!(readings.ratio(), ClockRatio::UNITY);
 /// assert_eq!(readings.fill(), Samples::ZERO);
 /// // The target fill plus the resampler's delay.
 /// assert_eq!(readings.lead(), Samples::new(1024 + 31));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug)]
 pub struct FollowReadings {
@@ -161,7 +162,7 @@ impl<F: Float + rubato::Sample> FollowingEnd<F> {
     /// use tutti_audio_queue::{LoopBandwidth, queue};
     ///
     /// let rate = SampleRate::HZ_48000;
-    /// let (_writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(8192), rate);
+    /// let (_writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(8192), rate)?;
     /// let quick = LoopBandwidth::new(Hz::new(0.1)).ok_or("in range")?;
     /// let mut end = end.follow(Samples::new(2048)).with_bandwidth(quick);
     /// assert!(end.prepare(rate, Samples::new(256)).is_ok());
@@ -198,8 +199,9 @@ impl<F: Float + rubato::Sample> FollowingEnd<F> {
     /// # Errors
     ///
     /// Returns [`QueueError::RateMismatch`] if `rate` is not the rate the queue is written at,
-    /// [`QueueError::ZeroBlock`] for a block of no frames, [`QueueError::AlreadyPrepared`] while
-    /// an earlier reader is alive, [`QueueError::TooSmall`] if the queue cannot hold the target
+    /// [`QueueError::ZeroBlock`] for a block of no frames, [`QueueError::BlockTooLong`] for one of
+    /// more frames than the queue holds, [`QueueError::AlreadyPrepared`] while an earlier reader is
+    /// alive, [`QueueError::TooSmall`] if the queue cannot hold the target
     /// and one block's input, and [`QueueError::Resampler`] if the resampler cannot be built.
     ///
     /// # Examples
@@ -210,10 +212,11 @@ impl<F: Float + rubato::Sample> FollowingEnd<F> {
     /// use tutti_audio_queue::{QueueError, queue};
     ///
     /// let rate = SampleRate::HZ_48000;
-    /// let (_writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(100), rate);
+    /// let (_writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(100), rate)?;
     /// let mut end = end.follow(Samples::new(512));
     /// let refused = end.prepare(rate, Samples::new(64));
     /// assert!(matches!(refused, Err(QueueError::TooSmall { .. })));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn prepare(
         &mut self,
@@ -229,6 +232,13 @@ impl<F: Float + rubato::Sample> FollowingEnd<F> {
         let block = block.get();
         if block == 0 {
             return Err(QueueError::ZeroBlock);
+        }
+        // Before the resampler, which allocates by the block.
+        if block > self.end.capacity.get() {
+            return Err(QueueError::BlockTooLong {
+                block: Samples::new(block),
+                have: self.end.capacity,
+            });
         }
         let channels = self.end.map.channels();
         let width = channels.count();
@@ -248,7 +258,7 @@ impl<F: Float + rubato::Sample> FollowingEnd<F> {
         // resampler's window takes ahead on a first read.
         let block_reads = frames_taken(block);
         let target = self.target.max(block_reads);
-        let need = target + Samples::new(input_max);
+        let need = Samples::new(target.get().saturating_add(input_max));
         // A loan that is refused later in this call goes back when it drops.
         let (Some(ring), Some(losses), Some(ratio), Some(fill), Some(mut lead)) = (
             self.end.ring.lend(),
@@ -268,6 +278,7 @@ impl<F: Float + rubato::Sample> FollowingEnd<F> {
         }
         lead.set((target + OUTPUT_DELAY).get() as u64);
         Ok(FollowReader {
+            room: target.saturating_sub(block_reads),
             ring,
             resampler,
             controller: FillController::new(rate).with_bandwidth(self.bandwidth),
@@ -291,7 +302,7 @@ impl<F: Float + rubato::Sample> FollowingEnd<F> {
 
 /// The frames of input a read of `frames` frames takes at the most.
 fn frames_taken(frames: usize) -> Samples {
-    Samples::new((frames as f64 * ClockRatio::MAX.get()).ceil() as usize + 2)
+    Samples::new(((frames as f64 * ClockRatio::MAX.get()).ceil() as usize).saturating_add(2))
 }
 
 /// The sinc the resampler interpolates with.
@@ -372,10 +383,10 @@ impl Cursor {
 ///
 /// # Choosing the target and capacity
 ///
-/// The target is what protects against gaps. It must cover one write, plus all the frames one
-/// callback of your sound card reads before the writer can write again, plus what the drift adds
-/// in a second (48 frames at 1000 ppm and 48 kHz). A target smaller than one read takes is raised
-/// to that.
+/// The target is what protects against gaps. It must cover what one callback of your sound card
+/// reads before the writer can write again, plus one write, plus what the drift adds in a second
+/// (48 frames at 1000 ppm and 48 kHz). Without the room for one write, the reader runs dry again
+/// and again. A target smaller than one read takes is raised to that, which leaves no such room.
 ///
 /// The queue's capacity must hold the target, the resampler's window and one block. A smaller
 /// queue is refused with [`QueueError::TooSmall`], which says the size needed. Leave room for one
@@ -386,9 +397,11 @@ impl Cursor {
 /// A read longer than the block given to [`prepare`](FollowingEnd::prepare) is made in pieces of
 /// that block, with the speed set once for the whole read.
 ///
-/// A read longer than the target covers raises the target to what that read takes, and the queue
-/// fills to it again in silence, as at the start. The target stays raised. If the queue cannot
-/// hold it, the read fails with [`ReadError::TooLong`].
+/// A read longer than any before raises the target: it takes what that read takes, and keeps above
+/// it what your target had above a read of `block`, so that a write still fits. The queue then
+/// fills to the new target in silence, as at the start, which is longer than the read by that room.
+/// The target stays raised, and the [lead](FollowReadings::lead) grows with it, so later audio is
+/// that much older. If the queue cannot hold it, the read fails with [`ReadError::TooLong`].
 ///
 /// # Examples
 ///
@@ -400,7 +413,7 @@ impl Cursor {
 /// use tutti_audio_queue::{ClockRatio, queue};
 ///
 /// let rate = SampleRate::HZ_48000;
-/// let (mut writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(8192), rate);
+/// let (mut writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(8192), rate)?;
 /// let mut end = end.follow(Samples::new(1024)); // the target
 /// let readings = end.readings();
 /// let mut reader = end.prepare(rate, Samples::new(64))?;
@@ -427,7 +440,7 @@ impl Cursor {
 /// # use tutti_audio_queue::tutti_units::{Frame, SampleRate, Samples};
 /// # use tutti_audio_queue::queue;
 /// # let rate = SampleRate::HZ_48000;
-/// # let (mut writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(8192), rate);
+/// # let (mut writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(8192), rate)?;
 /// # let mut end = end.follow(Samples::new(1024));
 /// # let readings = end.readings();
 /// # let mut reader = end.prepare(rate, Samples::new(64))?;
@@ -495,6 +508,9 @@ pub struct FollowReader<F: Float + rubato::Sample> {
     controller: FillController,
     /// The fill a start waits for.
     target: Samples,
+    /// What the target has above a read of `block`: the room left for writes, which a longer read
+    /// keeps.
+    room: Samples,
     /// The most output frames the resampler makes at once.
     block: usize,
     /// The frames the queue holds when full.
@@ -546,7 +562,7 @@ impl<F: Float + rubato::Sample> FollowReader<F> {
     /// use tutti_audio_queue::{ReadError, queue};
     ///
     /// let rate = SampleRate::HZ_48000;
-    /// let (_writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(2048), rate);
+    /// let (_writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(2048), rate)?;
     /// let mut reader = end.follow(Samples::new(512)).prepare(rate, Samples::new(64))?;
     /// let mut out = PlanesBuf::zero(ChannelMap::MONO.channels(), Samples::new(4096));
     /// let refused = reader.read(Frame::new(0), &mut out.as_planes_mut());
@@ -656,14 +672,15 @@ impl<F: Float + rubato::Sample> FollowReader<F> {
         Ok(())
     }
 
-    /// Raises the target to what a read of `frames` takes, if it is under that, and has the queue
-    /// fill to it again.
+    /// Raises the target for a read of `frames` longer than any it covers: what that read takes,
+    /// and above it the room the target had above a read of `block`, so that a write still fits.
+    /// The queue then fills to it again.
     fn raise_target(&mut self, frames: usize) -> Result<(), ReadError> {
-        let target = frames_taken(frames);
+        let target = Samples::new(frames_taken(frames).get().saturating_add(self.room.get()));
         if target <= self.target {
             return Ok(());
         }
-        let need = target + Samples::new(self.input_max);
+        let need = Samples::new(target.get().saturating_add(self.input_max));
         if need > self.capacity {
             return Err(ReadError::TooLong {
                 need,

@@ -2,7 +2,7 @@
 
 use crate::lend::Lender;
 use crate::writer::{RingEnd, Writer, ring};
-use crate::{ExactEnd, FollowingEnd, Positions};
+use crate::{ExactEnd, FollowingEnd, Positions, QueueError};
 use tutti_buffers::{ChannelMap, Float};
 use tutti_rt_metrics::{Counter, counter};
 use tutti_units::{SampleRate, Samples};
@@ -11,6 +11,14 @@ use tutti_units::{SampleRate, Samples};
 ///
 /// The queue holds `capacity` frames. `rate` is the sample rate it is written at, and its reader
 /// runs at the same. This allocates.
+///
+/// # Errors
+///
+/// Returns [`QueueError::TooLarge`] for a queue of more bytes than memory can address.
+///
+/// # Panics
+///
+/// Aborts, as any allocation does, if there is not the memory for a queue that large.
 ///
 /// # Examples
 ///
@@ -22,15 +30,22 @@ use tutti_units::{SampleRate, Samples};
 /// use tutti_audio_queue::tutti_units::{SampleRate, Samples};
 ///
 /// let (writer, _end) =
-///     queue::<f32>(ChannelMap::STEREO, Samples::new(4096), SampleRate::HZ_48000);
+///     queue::<f32>(ChannelMap::STEREO, Samples::new(4096), SampleRate::HZ_48000)?;
 /// assert_eq!(writer.remaining_capacity(), Samples::new(4096));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-#[must_use]
 pub fn queue<F: Float>(
     map: ChannelMap,
     capacity: Samples,
     rate: SampleRate,
-) -> (Writer<F>, ReadEnd<F>) {
+) -> Result<(Writer<F>, ReadEnd<F>), QueueError> {
+    let bytes = capacity
+        .get()
+        .checked_mul(map.channels().count())
+        .and_then(|samples| samples.checked_mul(size_of::<F>()));
+    if bytes.is_none_or(|bytes| bytes > isize::MAX as usize) {
+        return Err(QueueError::TooLarge { capacity });
+    }
     // The reader's writer of the count is opened from this each time a reader is prepared.
     let (losses, reading) = counter::<Samples>();
     drop(losses);
@@ -38,11 +53,12 @@ pub fn queue<F: Float>(
     let end = ReadEnd {
         map,
         rate,
+        capacity,
         positions: writer.positions(),
         ring: Lender::new(ring),
         losses: reading,
     };
-    (writer, end)
+    Ok((writer, end))
 }
 
 /// The reading end of a queue, before it is said how it is read.
@@ -57,6 +73,8 @@ pub fn queue<F: Float>(
 pub struct ReadEnd<F: Float> {
     pub(crate) map: ChannelMap,
     pub(crate) rate: SampleRate,
+    /// The frames the queue holds.
+    pub(crate) capacity: Samples,
     pub(crate) positions: Positions,
     pub(crate) ring: Lender<RingEnd<F>>,
     pub(crate) losses: Counter<Samples>,

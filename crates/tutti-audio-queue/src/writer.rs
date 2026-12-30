@@ -19,7 +19,7 @@ use tutti_units::{SampleRate, SampleSpan, Samples};
 /// use tutti_audio_queue::tutti_buffers::{ChannelMap, Interleaved};
 /// use tutti_audio_queue::tutti_units::{SampleRate, Samples};
 ///
-/// let (mut writer, _end) = queue::<f32>(ChannelMap::MONO, Samples::new(8), SampleRate::HZ_48000);
+/// let (mut writer, _end) = queue::<f32>(ChannelMap::MONO, Samples::new(8), SampleRate::HZ_48000)?;
 /// writer.push(Interleaved::mono(&[0.1, 0.2]))?;
 /// assert_eq!(writer.accepted(), 2);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -47,8 +47,9 @@ impl<F: Float> Writer<F> {
     /// use tutti_audio_queue::tutti_units::{SampleRate, Samples};
     ///
     /// let (writer, _end) =
-    ///     queue::<f32>(ChannelMap::STEREO, Samples::new(8), SampleRate::HZ_48000);
+    ///     queue::<f32>(ChannelMap::STEREO, Samples::new(8), SampleRate::HZ_48000)?;
     /// assert_eq!(writer.map(), ChannelMap::STEREO);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[must_use]
     pub const fn map(&self) -> ChannelMap {
@@ -64,8 +65,9 @@ impl<F: Float> Writer<F> {
     /// use tutti_audio_queue::tutti_buffers::ChannelMap;
     /// use tutti_audio_queue::tutti_units::{SampleRate, Samples};
     ///
-    /// let (writer, _end) = queue::<f32>(ChannelMap::MONO, Samples::new(8), SampleRate::HZ_44100);
+    /// let (writer, _end) = queue::<f32>(ChannelMap::MONO, Samples::new(8), SampleRate::HZ_44100)?;
     /// assert_eq!(writer.sample_rate(), SampleRate::HZ_44100);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[must_use]
     pub const fn sample_rate(&self) -> SampleRate {
@@ -81,8 +83,9 @@ impl<F: Float> Writer<F> {
     /// use tutti_audio_queue::tutti_buffers::ChannelMap;
     /// use tutti_audio_queue::tutti_units::{SampleRate, Samples};
     ///
-    /// let (writer, _end) = queue::<f32>(ChannelMap::MONO, Samples::new(8), SampleRate::HZ_48000);
+    /// let (writer, _end) = queue::<f32>(ChannelMap::MONO, Samples::new(8), SampleRate::HZ_48000)?;
     /// assert_eq!(writer.capacity(), Samples::new(8));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[must_use]
     pub const fn capacity(&self) -> Samples {
@@ -109,7 +112,7 @@ impl<F: Float> Writer<F> {
     /// use tutti_audio_queue::tutti_units::{SampleRate, Samples};
     ///
     /// let (mut writer, _end) =
-    ///     queue::<f32>(ChannelMap::MONO, Samples::new(8), SampleRate::HZ_48000);
+    ///     queue::<f32>(ChannelMap::MONO, Samples::new(8), SampleRate::HZ_48000)?;
     /// writer.push(Interleaved::mono(&[0.0; 6]))?;
     /// assert_eq!(writer.remaining_capacity(), Samples::new(2));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -131,7 +134,7 @@ impl<F: Float> Writer<F> {
     /// use tutti_audio_queue::tutti_units::{Frame, SampleRate, Samples};
     ///
     /// let rate = SampleRate::HZ_48000;
-    /// let (writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(8), rate);
+    /// let (writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(8), rate)?;
     /// let mut reader = end.exact().prepare(rate)?;
     /// let mut out = PlanesBuf::zero(ChannelMap::MONO.channels(), Samples::new(16));
     /// reader.read(Frame::new(0), &mut out.as_planes_mut())?;
@@ -185,7 +188,7 @@ impl<F: Float> Writer<F> {
     /// use tutti_audio_queue::tutti_units::{SampleRate, Samples};
     ///
     /// let (mut writer, _end) =
-    ///     queue::<f32>(ChannelMap::STEREO, Samples::new(1024), SampleRate::HZ_48000);
+    ///     queue::<f32>(ChannelMap::STEREO, Samples::new(1024), SampleRate::HZ_48000)?;
     /// // Two stereo frames.
     /// let frames = Interleaved::new(&[0.1, -0.1, 0.2, -0.2], ChannelMap::STEREO.channels())?;
     /// writer.push(frames)?;
@@ -230,7 +233,7 @@ impl<F: Float> Writer<F> {
     /// use tutti_audio_queue::tutti_units::{SampleRate, Samples};
     ///
     /// let (mut writer, _end) =
-    ///     queue::<f32>(ChannelMap::MONO, Samples::new(1024), SampleRate::HZ_48000);
+    ///     queue::<f32>(ChannelMap::MONO, Samples::new(1024), SampleRate::HZ_48000)?;
     /// writer.push_planes(Planes::mono(&[0.1, 0.2]))?;
     /// assert_eq!(writer.accepted(), 2);
     /// # Ok::<(), Box<dyn std::error::Error>>(())

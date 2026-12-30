@@ -13,7 +13,7 @@
 //!
 //! // A queue of 4096 mono frames at 48 kHz: the writer, and the end it is read from.
 //! let rate = SampleRate::HZ_48000;
-//! let (mut writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(4096), rate);
+//! let (mut writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(4096), rate)?;
 //! let mut reader = end.exact().prepare(rate)?;
 //!
 //! // The writing side. This never waits.
@@ -76,6 +76,13 @@
 //! The crate needs the standard library and 64-bit atomics.
 #![forbid(unsafe_code)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
+
+#[cfg(not(target_has_atomic = "64"))]
+compile_error!(
+    "tutti-audio-queue needs native 64-bit atomics: it passes audio and its counts from one thread \
+     to another. There is no pure form of it: code on one thread passes its tutti-buffers views \
+     straight on."
+);
 
 mod controller;
 mod end;

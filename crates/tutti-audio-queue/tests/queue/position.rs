@@ -235,7 +235,8 @@ fn the_exact_readers_position_is_a_whole_frame_f64() {
 /// The frame of a pair is the frame the read was given, whatever it is.
 #[test]
 fn a_position_counts_in_the_frames_the_reader_is_given() {
-    let (mut writer, end) = queue::<f32>(ChannelMap::STEREO, Samples::new(CAPACITY), RATE);
+    let (mut writer, end) =
+        queue::<f32>(ChannelMap::STEREO, Samples::new(CAPACITY), RATE).expect("the queue is made");
     let positions = writer.positions();
     push(&mut writer, 0, BLOCK);
     let mut reader = end.exact().prepare(RATE).expect("the reader is made");

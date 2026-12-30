@@ -4,7 +4,7 @@ use core::fmt;
 use tutti_buffers::ChannelCount;
 use tutti_units::{SampleRate, Samples};
 
-/// Why a reader could not be made from its end of a queue.
+/// Why a queue, or a reader of one, could not be made.
 ///
 /// # Examples
 ///
@@ -14,7 +14,7 @@ use tutti_units::{SampleRate, Samples};
 /// use tutti_audio_queue::{QueueError, queue};
 ///
 /// // Written at 44.1 kHz, read at 48 kHz.
-/// let (_writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(64), SampleRate::HZ_44100);
+/// let (_writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(64), SampleRate::HZ_44100)?;
 /// let refused = end.exact().prepare(SampleRate::HZ_48000);
 /// assert_eq!(
 ///     refused.err(),
@@ -23,6 +23,7 @@ use tutti_units::{SampleRate, Samples};
 ///         reader: SampleRate::HZ_48000,
 ///     })
 /// );
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, thiserror::Error)]
 #[non_exhaustive]
@@ -51,6 +52,22 @@ pub enum QueueError {
         /// The capacity the queue has.
         have: Samples,
     },
+    /// A queue of this many frames is more bytes than memory can address.
+    #[error("a queue of {} frames is more than memory can address", .capacity.get())]
+    TooLarge {
+        /// The capacity asked for.
+        capacity: Samples,
+    },
+    /// The block to prepare for is longer than the queue: a read of it could never be served.
+    #[error(
+        "a block of {} frames is longer than the queue of {} frames", .block.get(), .have.get()
+    )]
+    BlockTooLong {
+        /// The block asked for.
+        block: Samples,
+        /// The capacity the queue has.
+        have: Samples,
+    },
     /// A reader of this queue is alive: a queue has one at a time.
     #[error("the queue has a reader already")]
     AlreadyPrepared,
@@ -71,7 +88,7 @@ pub enum QueueError {
 /// use tutti_audio_queue::tutti_units::{Frame, SampleRate, Samples};
 /// use tutti_audio_queue::{ReadError, queue};
 ///
-/// let (_writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(64), SampleRate::HZ_48000);
+/// let (_writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(64), SampleRate::HZ_48000)?;
 /// let mut reader = end.exact().prepare(SampleRate::HZ_48000)?;
 ///
 /// // Two channels asked of a mono queue.
@@ -138,7 +155,7 @@ impl std::error::Error for WidthMismatch {}
 /// use tutti_audio_queue::tutti_units::{SampleRate, Samples};
 /// use tutti_audio_queue::{PushError, queue};
 ///
-/// let (mut writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(2), SampleRate::HZ_48000);
+/// let (mut writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(2), SampleRate::HZ_48000)?;
 ///
 /// // Three samples do not fit a queue of two. Nothing is written.
 /// let three = Interleaved::mono(&[0.1, 0.2, 0.3]);

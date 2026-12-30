@@ -25,7 +25,7 @@ use tutti_audio_queue::tutti_units::{Frame, SampleRate, Samples};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let rate = SampleRate::HZ_48000;
-    let (mut writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(4096), rate);
+    let (mut writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(4096), rate)?;
     let mut reader = end.exact().prepare(rate)?;
 
     writer.push(Interleaved::mono(&[0.25, 0.5, -0.5]))?;

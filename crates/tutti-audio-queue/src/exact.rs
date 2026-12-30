@@ -20,7 +20,7 @@ use tutti_units::{Frame, SampleRate, SampleSpan, Samples};
 /// use tutti_audio_queue::{QueueError, queue};
 ///
 /// let rate = SampleRate::HZ_48000;
-/// let (_writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(64), rate);
+/// let (_writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(64), rate)?;
 /// let mut end = end.exact();
 ///
 /// let reader = end.prepare(rate)?;
@@ -91,7 +91,7 @@ impl<F: Float> ExactEnd<F> {
 /// use tutti_audio_queue::tutti_units::{Frame, SampleRate, Samples};
 ///
 /// let rate = SampleRate::HZ_48000;
-/// let (mut writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(64), rate);
+/// let (mut writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(64), rate)?;
 /// let mut reader = end.exact().prepare(rate)?;
 ///
 /// writer.push(Interleaved::mono(&[0.25, 0.5, -0.5]))?;
