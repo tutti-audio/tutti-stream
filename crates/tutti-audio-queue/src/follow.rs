@@ -262,9 +262,10 @@ impl<F: Float + rubato::Sample> FollowingEnd<F> {
     ///
     /// With no read longer than that and no write longer than the one
     /// [`follow`](crate::ReadEnd::follow) was given, the reader brings no gap once it has
-    /// started, and no push finds the queue full. A callback that comes later than 5 ms after its
-    /// time is not covered. The queue and the readings carry on from the reader before, and the
-    /// resampler and the loop are built anew.
+    /// started, and no push finds the queue full, while the callbacks come on time. That is so for
+    /// writes of one length up to a quarter of a second, and for writes of differing lengths up to
+    /// 40 ms; longer ones can bring a gap now and then. The queue and the readings carry on from
+    /// the reader before, and the resampler and the loop are built anew.
     ///
     /// # Errors
     ///
@@ -458,20 +459,21 @@ impl Cursor {
 /// queue must hold, and `prepare` refuses a smaller queue with [`QueueError::TooSmall`], which says
 /// the size needed.
 ///
-/// For more reserve, give a longer write; a callback that comes later than the reserve, 5 ms and
-/// what was added, is not covered.
+/// The 5 ms on each side are shared by the drift that adds up before the steering has found it and
+/// by how late the two callbacks come, so late callbacks can bring a gap or a push that finds no
+/// room. For more reserve, give a longer write.
 ///
 /// # Reads longer than prepared
 ///
 /// A read longer than `prepare` was given is made in pieces of that length, with the speed set
 /// once for the whole read.
 ///
-/// A read longer than any before raises the target, by the same rule as `prepare` made it, and the
-/// fill the reader keeps and the [lead](FollowReadings::lead) rise with it: later audio is that
-/// much older. A reader that has the read's input goes on without a gap and fills the queue at the
-/// pace of the steering, at most 0.1% of the speed. One that has not is silent until it has the
-/// new target, as at the start. A read for which the queue holds less than [`following_capacity`]
-/// says fails with [`ReadError::TooLong`].
+/// A read longer than any before raises the target, by the same rule as `prepare` made it. A reader
+/// that is playing is then silent until the queue has the new target, one gap counted in the
+/// [losses](FollowReadings::losses), and gives sound from there as after any start: the
+/// [lead](FollowReadings::lead) rises, and later audio is that much older. Reads that grow a little
+/// each time bring a gap each time, so give `prepare` the longest. A read for which the queue holds
+/// less than [`following_capacity`] says fails with [`ReadError::TooLong`].
 ///
 /// # Examples
 ///
@@ -558,7 +560,8 @@ impl Cursor {
 /// 2048 frames and the default bandwidth.
 ///
 /// If the queue runs out twice within that first second, the next start keeps the target itself
-/// and steers at once. That raises the average fill and learns the drift.
+/// and steers at once. That is for a writer further from the reader's speed than the steering
+/// follows: it can run the queue dry within a second every time, and would never be steered.
 ///
 /// # Steering
 ///
@@ -743,8 +746,7 @@ impl<F: Float + rubato::Sample> FollowReader<F> {
     }
 
     /// Raises the target for a read of `frames` longer than any before, by the rule `prepare`
-    /// made it with. The set point rises with it. A reader that is playing goes on, unless the
-    /// queue has less than this read takes: then it starts again at the new target.
+    /// made it with. A reader that is playing starts again at the new target.
     fn raise_target(&mut self, frames: usize) -> Result<(), ReadError> {
         if frames <= self.longest_read {
             return Ok(());
@@ -758,19 +760,14 @@ impl<F: Float + rubato::Sample> FollowReader<F> {
         }
         self.longest_read = frames;
         let target = target_for(self.rate, frames, self.longest_write);
-        let by = target.saturating_sub(self.target);
         self.target = target;
         self.cut_short = 0;
-        let in_ring = self.ring.consumer.slots() / self.channels.count().max(1);
-        if self.state == State::Playing && in_ring < frames_taken(frames).get() {
+        if self.state == State::Playing {
             self.end_position();
             self.resampler.reset();
             self.state = State::Filling { lost: true };
-        } else {
-            self.controller.raise(by);
         }
-        let lead = self.controller.set_point().unwrap_or(target);
-        self.lead.set((lead + OUTPUT_DELAY).get() as u64);
+        self.lead.set((target + OUTPUT_DELAY).get() as u64);
         Ok(())
     }
 

@@ -46,8 +46,10 @@ Why things are as they are. The behaviour itself is in the documentation of each
 
 What a caller is promised: with no read longer than prepared for and no write longer than stated,
 in a queue that was accepted, there is no gap once sound has started and no push finds the queue
-full. A longer read is served on the same terms while the queue holds what they ask of it, after at
-most one refill. A callback later than the reserve is not covered.
+full. The writes are of one length, up to a quarter of a second, or of any length up to 40 ms. A
+read longer than prepared for brings one gap, and is then served on the same terms while the queue
+holds what they ask of it. Late callbacks are covered only as far as the reserve, which they share
+with the drift.
 
 - **The caller states the longest read and the longest write**, the two things it knows. What can
   arrive between two reads is their sum, which the library adds up: a caller that had to would
@@ -58,10 +60,13 @@ most one refill. A callback later than the reserve is not covered.
 - **The reserve is 5 ms on each side**, of what stays queued and of the room above it. The steering
   takes some seconds to find a writer's clock, and one second of drift, 48 frames at 48 kHz, left
   gaps at 990 ppm.
+- **Long writes of differing lengths are not promised.** The set point is the fill averaged over
+  the first second, which is few such writes. Averaging over longer is worse, as the drift adds up
+  until the loop steers.
 - **The target only rises**, because a read of a length that came once comes again. The price is
   delay, which the lead readings state.
-- **A rise moves the drift loop's set point with it.** Left where it was, the loop would drain the
-  queue back to the old depth.
+- **A rise refills the queue**, as a start does. Going on and filling at the pace of the steering,
+  0.1% of the speed, leaves the queue short of the new target for minutes, and it can run dry then.
 
 ### Sources and conversion
 

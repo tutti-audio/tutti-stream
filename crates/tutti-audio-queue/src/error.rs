@@ -40,7 +40,8 @@ pub enum QueueError {
         /// The rate of the reader.
         reader: SampleRate,
     },
-    /// The queue of a [`FollowReader`](crate::FollowReader) is too small for its target fill.
+    /// The queue of a [`FollowReader`](crate::FollowReader) is too small for its longest read and
+    /// write.
     #[error(
         "the queue holds {} frames and the following reader needs {} for its longest read and \
          write", .have.get(), .need.get()

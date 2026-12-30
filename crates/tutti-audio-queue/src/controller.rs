@@ -283,15 +283,6 @@ impl FillController {
         self.filtered = [0.0; 2];
     }
 
-    /// Raises the set point, or the mean that will be it, by `by`.
-    pub(crate) fn raise(&mut self, by: Samples) {
-        let frames = by.get() as f64;
-        match &mut self.set_point {
-            Some(set_point) => *set_point += frames,
-            None => self.sum += frames * self.span,
-        }
-    }
-
     /// Forgets the set point and everything the loop learned.
     ///
     /// # Examples

@@ -91,25 +91,31 @@ impl Bench {
     }
 }
 
-/// With the input already queued, a read longer than any before brings no silence to a reader that
-/// plays; one that has not started is silent until the queue has the new target.
+/// A read longer than any before refills the queue to the new target once, also with its own input
+/// queued: the silence is counted, and nothing lacks after.
 #[test]
-fn a_longer_read_with_its_input_queued_is_silent_once_at_the_most() {
+fn a_longer_read_refills_the_queue_once() {
     for long in [1024, 4096] {
         for short in [0, 600] {
             let mut bench = Bench::new(WRITE, 1 << 16, false);
             for _ in 0..short {
                 bench.read(256).1.expect("served");
             }
-            let (_, all, late) = bench.run(long);
+            let (first, all, late) = bench.run(long);
             assert_eq!(late, 0, "{long} after {short}");
-            // The resampler's delay is silent after a start.
-            let most = if short == 0 {
-                target(long, WRITE).next_multiple_of(long) + 31
-            } else {
-                0
-            };
-            assert!(all <= most, "{long} after {short}: {all} silent");
+            // The resampler's delay is silent after a start too.
+            let most = target(long, WRITE).next_multiple_of(long) + 31;
+            assert!(
+                first > 0 && all <= most,
+                "{long} after {short}: {all} silent"
+            );
+            if short > 0 {
+                let lost = bench.readings.losses().get();
+                assert!(
+                    lost > 0 && lost + 31 >= all,
+                    "{long}: {lost} counted of {all}"
+                );
+            }
         }
     }
 }
