@@ -3,11 +3,11 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use tutti_buffers::{AudioBuf, ChannelCount, InterleavedMut, SignalSpec};
-use tutti_stream::{AudioSource, MemorySource, ResampledSource};
+use tutti_buffers::{AudioBuf, ChannelCount, Interleaved, InterleavedMut, SignalSpec};
+use tutti_stream::{AudioSource, Conversion, MemorySource, ResampledSource};
 use tutti_units::{Frame, Samples};
 
-use crate::support::{Script, convert, mono, rate, sine};
+use crate::support::{Script, convert, mono, rate, sine, sine_at};
 
 /// `frames` frames from where the source is, in reads of `block`.
 fn read<S: AudioSource<f32>>(source: &mut S, block: usize, frames: usize) -> Vec<f32>
@@ -197,4 +197,51 @@ fn a_source_error_leaves_the_position_after_the_frames_written() {
     let written = buffer.iter().position(|&x| x == -1.0).unwrap();
     assert!(written > 10_000, "{written}");
     assert_eq!(resampled.position(), Frame::new(written as u64));
+}
+
+/// The two ways to another rate give the same bits on every channel, each with a signal of its
+/// own, at more than one width.
+#[test]
+fn both_ways_to_another_rate_agree_on_every_channel() {
+    for width in [2_u16, 6] {
+        let channels = ChannelCount::from_count(width);
+        let width = channels.count();
+        for (from, to) in [(44_100, 48_000), (48_000, 44_100), (96_000, 44_100)] {
+            let samples: Vec<f32> = (0..30_000)
+                .flat_map(|frame| {
+                    (0..width).map(move |channel| {
+                        sine_at(300.0 * (channel + 1) as f64, from, frame) as f32
+                    })
+                })
+                .collect();
+            let block = Interleaved::new(&samples, channels).unwrap();
+            let source = || MemorySource::new(AudioBuf::from_interleaved(rate(from), block));
+
+            let sink = AudioBuf::<f32>::new(channels, rate(to));
+            let conversion = Conversion::<f32, _, _>::new(source(), sink).unwrap();
+            let converted = conversion.run().unwrap();
+
+            let mut resampled = ResampledSource::new(source(), rate(to)).unwrap();
+            assert_eq!(resampled.frames(), converted.frames());
+            let mut read = vec![-1.0_f32; converted.frames().get() * width];
+            for part in read.chunks_mut(1_000 * width) {
+                let out = InterleavedMut::new(part, channels).unwrap();
+                let frames = out.frames();
+                assert_eq!(resampled.read(out).unwrap(), frames);
+            }
+
+            let planes = converted.as_planes();
+            for channel in 0..width {
+                let one: Vec<u32> = read
+                    .chunks_exact(width)
+                    .map(|frame| frame[channel].to_bits())
+                    .collect();
+                let other: Vec<u32> = planes.plane(channel).iter().map(|x| x.to_bits()).collect();
+                assert_eq!(
+                    one, other,
+                    "{width} channels, {from} to {to}, channel {channel}"
+                );
+            }
+        }
+    }
 }
