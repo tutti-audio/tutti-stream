@@ -7,6 +7,8 @@
 Play audio that is not all there yet, for Rust programs.
 
 - Play recordings too long to keep in memory.
+- Read WAV, AIFF, FLAC, MP3 and Ogg Vorbis files.
+- Play a file made at another sample rate, or convert it once.
 - The audio thread never waits for a disk.
 
 ## Example
@@ -43,6 +45,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 | Looking for | Use |
 |---|---|
+| Reading a recording a piece at a time, from a file, and converting its sample rate | [`tutti-stream`](crates/tutti-stream) |
 | Playing samples too large to keep in memory | [`tutti-audio-paging`](crates/tutti-audio-paging) |
 
 ## More

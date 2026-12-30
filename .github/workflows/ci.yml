@@ -49,6 +49,18 @@ jobs:
           cargo hack clippy --workspace --each-feature --no-dev-deps -- -D warnings
           git checkout Cargo.lock
 
+  # Each adapter of `tutti-stream` builds with its own format's feature alone, and with `serde`.
+  adapters:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show
+      - run: |
+          for format in aiff flac mp3 vorbis wav; do
+            cargo clippy -p tutti-stream --all-targets --features "$format" --locked -- -D warnings
+          done
+          cargo clippy -p tutti-stream --features serde --locked -- -D warnings
+
   # The crates are `no_std` (alloc comes with them) except those marked std only: build them for a
   # target with no std, and for the browser.
   targets:
@@ -152,11 +164,12 @@ jobs:
   result:
     name: CI result
     if: always()
-    needs: [check, targets, min-versions, msrv, package, deny]
+    needs: [check, adapters, targets, min-versions, msrv, package, deny]
     runs-on: ubuntu-latest
     steps:
       - run: |
           test "${{ needs.check.result }}" = success
+          test "${{ needs.adapters.result }}" = success
           test "${{ needs.targets.result }}" = success
           test "${{ needs.min-versions.result }}" = success
           test "${{ needs.msrv.result }}" = success

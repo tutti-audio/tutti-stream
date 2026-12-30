@@ -36,6 +36,9 @@ missing_panics_doc = "warn"
 debug_assert_with_mut_call = "warn"
 
 [workspace.dependencies]
+# The crates of this repository.
+tutti-audio-paging = { path = "crates/tutti-audio-paging", version = "0.1.0" }
+#
 # Pinned by full revision of their repositories until they are on crates.io. Every repository of
 # the build takes the same revision of each upstream, or its types do not unify.
 tutti-units = { git = "https://github.com/tutti-audio/tutti-units", rev = "f0a7c0fdd3444e0ad59b3afc95d71bbbfd9cc3ce", version = "0.1.0", default-features = false }
@@ -43,6 +46,14 @@ tutti-buffers = { git = "https://github.com/tutti-audio/tutti-buffers", rev = "7
 tutti-dsp-interpolation = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "fab542eff742985a8953c2ebc37490fa46b9a261", version = "0.1.0" }
 tutti-dsp-sample = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "fab542eff742985a8953c2ebc37490fa46b9a261", version = "0.1.0" }
 tutti-dsp-window = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "fab542eff742985a8953c2ebc37490fa46b9a261", version = "0.1.0" }
+tutti-rt-lock = { git = "https://github.com/tutti-audio/tutti-rt", rev = "18736bd31ae2ab1968f876f7a338f944712b69c8", version = "0.1.0" }
+tutti-rt-panic = { git = "https://github.com/tutti-audio/tutti-rt", rev = "18736bd31ae2ab1968f876f7a338f944712b69c8", version = "0.1.0" }
+tutti-rt-seqlock = { git = "https://github.com/tutti-audio/tutti-rt", rev = "18736bd31ae2ab1968f876f7a338f944712b69c8", version = "0.1.0" }
+tutti-aiff = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "3482511a36b5d84f5338125bae1f660d352d6258", version = "0.1.0" }
+tutti-flac = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "3482511a36b5d84f5338125bae1f660d352d6258", version = "0.1.0" }
+tutti-mp3 = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "3482511a36b5d84f5338125bae1f660d352d6258", version = "0.1.0" }
+tutti-vorbis = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "3482511a36b5d84f5338125bae1f660d352d6258", version = "0.1.0" }
+tutti-wav = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "3482511a36b5d84f5338125bae1f660d352d6258", version = "0.1.0" }
 flush-denormals = { git = "https://github.com/tutti-audio/flush-denormals", rev = "20aca64a6b3d9e368f459719ade78b9c955fb116", version = "0.1.0" }
 # The `Error` derive of the crates' error types, with core's `Error`.
 thiserror = { version = "2", default-features = false }
@@ -55,3 +66,9 @@ rand_xoshiro = { version = "0.8.2", default-features = false }
 rand_core = { version = "0.10.1", default-features = false }
 # The benches.
 criterion = "0.8.2"
+# The single-producer single-consumer rings the pages and their answers cross threads on.
+rtrb = { version = "0.4.1" }
+# The resampler.
+rubato = { version = "5.2.0", default-features = false }
+# `Pod` and `Zeroable`.
+bytemuck = { version = "1.16", features = ["derive"] }

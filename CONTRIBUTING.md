@@ -17,8 +17,12 @@ real-time primitives are [tutti-rt](https://github.com/tutti-audio/tutti-rt)'s.
 | Level | Crate | Holds |
 |---|---|---|
 | 0 | [`tutti-audio-paging`](crates/tutti-audio-paging) | Playing samples too long to keep in memory: pages of their frames in a fixed number of slots, the swap messages that fill and empty them, and the plan of what to load next. No file I/O and no thread. `no_std` (with `alloc`). |
+| 1 | [`tutti-stream`](crates/tutti-stream) | Recorded audio read by position: `AudioSource`, `MemorySource` and the decoders' sources, `ResampledSource` and `Conversion` to another sample rate, and `Feeder` and `VoiceFeeder`, which load pages on one thread for an audio thread to read. It starts no thread. `std`. |
 
 A crate depends only on crates of a lower level.
+
+The adapters of `tutti-stream` over WAV, AIFF, FLAC, MP3 and Ogg Vorbis files are each behind the
+feature of its format, and CI builds each alone.
 
 ## Checks
 
