@@ -46,8 +46,7 @@ pub fn queue<F: Float>(
     // The reader's writer of the count is opened from this each time a reader is prepared.
     let (losses, reading) = counter::<Samples>();
     drop(losses);
-    let (refused, refusals) = counter::<u64>();
-    let (writer, ring) = ring(map, capacity, rate, reading.clone(), refused);
+    let (writer, ring) = ring(map, capacity, rate, reading.clone());
     let end = ReadEnd {
         map,
         rate,
@@ -55,7 +54,6 @@ pub fn queue<F: Float>(
         positions: writer.positions(),
         ring: Lender::new(ring),
         losses: reading,
-        refusals,
     };
     Ok((writer, end))
 }
@@ -77,8 +75,6 @@ pub struct ReadEnd<F: Float> {
     pub(crate) positions: Positions,
     pub(crate) ring: Lender<RingEnd<F>>,
     pub(crate) losses: Counter<Samples>,
-    /// The writer's pushes that found no room.
-    pub(crate) refusals: Counter<u64>,
 }
 
 impl<F: Float> ReadEnd<F> {
@@ -95,21 +91,23 @@ impl<F: Float> ReadEnd<F> {
         ExactEnd::new(self)
     }
 
-    /// Follows the writer's clock, keeping `target` frames waiting.
+    /// Follows the writer's clock.
     ///
-    /// Take it when the writer runs on a clock of its own, such as a second sound card. The target
-    /// has to cover the largest read's input, the largest burst between two reads and a second of
-    /// drift; too little gives gaps, which are counted. See
-    /// [`FollowReader`](crate::FollowReader#choosing-the-target-and-capacity).
+    /// Take it when the writer runs on a clock of its own, such as a second sound card.
+    /// `longest_write` is all that the writer adds at once, in however many pushes: for a sound
+    /// card, its longest callback. With the longest read, which
+    /// [`prepare`](crate::FollowingEnd::prepare) takes, it sets how many frames are kept waiting
+    /// and the capacity the queue must have: see
+    /// [`following_capacity`](crate::following_capacity).
     ///
     /// # Examples
     ///
     /// See [`FollowReader`](crate::FollowReader#examples).
     #[must_use]
-    pub fn follow(self, target: Samples) -> FollowingEnd<F>
+    pub fn follow(self, longest_write: Samples) -> FollowingEnd<F>
     where
         F: rubato::Sample,
     {
-        FollowingEnd::new(self, target)
+        FollowingEnd::new(self, longest_write)
     }
 }

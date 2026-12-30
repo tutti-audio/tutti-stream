@@ -4,7 +4,7 @@ use crate::position::{PositionWriter, positions};
 use crate::{Positions, PushError, WidthMismatch};
 use rtrb::{Consumer, Producer, RingBuffer};
 use tutti_buffers::{ChannelCount, ChannelMap, Float, Interleaved, Planes, PlanesMut};
-use tutti_rt_metrics::{Counter, CounterWriter};
+use tutti_rt_metrics::Counter;
 use tutti_units::{SampleRate, SampleSpan, Samples};
 
 /// The writing end of a queue.
@@ -34,9 +34,6 @@ pub struct Writer<F: Float> {
     positions: Positions,
     /// The frames the pushes so far wrote.
     accepted: u64,
-    /// The pushes that found no room, for a following reader. A push longer than the queue is
-    /// not one: it says nothing about how full the queue gets.
-    refusals: CounterWriter<u64>,
 }
 
 impl<F: Float> Writer<F> {
@@ -181,9 +178,7 @@ impl<F: Float> Writer<F> {
     /// Returns [`PushError::Full`] with `frames` if there is not room for all of them,
     /// [`PushError::Disconnected`] with `frames` if the reading end has been dropped, and
     /// [`PushError::Width`] if `frames` has another number of channels than [`map`](Self::map).
-    /// Nothing is written then, and nothing counts as lost. A following reader does heed a
-    /// [`PushError::Full`]: see
-    /// [a queue with too little room](crate::FollowReader#a-queue-with-too-little-room).
+    /// Nothing is written then, and nothing counts as lost.
     ///
     /// # Examples
     ///
@@ -210,11 +205,7 @@ impl<F: Float> Writer<F> {
             return Err(PushError::Disconnected(frames));
         }
         let samples = frames.samples();
-        let could_fit = samples.len() <= self.producer.buffer().capacity();
         let Ok(mut chunk) = self.producer.write_chunk(samples.len()) else {
-            if could_fit {
-                self.refusals.add(1);
-            }
             return Err(PushError::Full(frames));
         };
         let (head, tail) = chunk.as_mut_slices();
@@ -257,11 +248,7 @@ impl<F: Float> Writer<F> {
         }
         let width = self.map.channels().count();
         let count = frames.frames().get();
-        let could_fit = count * width <= self.producer.buffer().capacity();
         let Ok(mut chunk) = self.producer.write_chunk(count * width) else {
-            if could_fit {
-                self.refusals.add(1);
-            }
             return Err(PushError::Full(frames));
         };
         let (head, tail) = chunk.as_mut_slices();
@@ -310,7 +297,6 @@ pub(crate) fn ring<F: Float>(
     capacity: Samples,
     rate: SampleRate,
     losses: Counter<Samples>,
-    refusals: CounterWriter<u64>,
 ) -> (Writer<F>, RingEnd<F>) {
     let (producer, consumer) =
         RingBuffer::new(capacity.get().saturating_mul(map.channels().count()));
@@ -323,7 +309,6 @@ pub(crate) fn ring<F: Float>(
         losses,
         positions: reader,
         accepted: 0,
-        refusals,
     };
     let end = RingEnd {
         consumer,

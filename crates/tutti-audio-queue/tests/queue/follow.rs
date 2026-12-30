@@ -4,7 +4,7 @@
 //!
 //! A producer's clock is a count of frames pushed per block, so no test reads a clock.
 
-use crate::support::{PEAK, RATE, Rig, following, mono, ramp, response, tone};
+use crate::support::{PEAK, RATE, Rig, following, mono, ramp, response, tone, write_for};
 use std::f64::consts::TAU;
 use tutti_audio_queue::{
     ClockRatio, FollowReadings, LoopBandwidth, OUTPUT_DELAY, PushError, WidthMismatch, Writer,
@@ -39,7 +39,7 @@ impl Bench {
             ChannelMap::MONO,
             Samples::new(CAPACITY),
             RATE,
-            Samples::new(TARGET),
+            write_for(TARGET, BLOCK),
         );
         let rig = Rig::new(&mut end.with_bandwidth(bandwidth), BLOCK);
         let mut bench = Self {
@@ -258,12 +258,14 @@ fn equal_rates_give_the_input_delayed_by_the_output_delay() {
 /// The lead the readings state is the target and the delay.
 #[test]
 fn the_lead_is_the_target_and_the_resamplers_delay() {
-    let (_node, _writer, readings) = following::<f32>(
+    let (mut end, _writer, readings) = following::<f32>(
         ChannelMap::MONO,
         Samples::new(CAPACITY),
         RATE,
-        Samples::new(TARGET),
+        write_for(TARGET, BLOCK),
     );
+    assert_eq!(readings.lead(), Samples::ZERO);
+    let _rig = Rig::new(&mut end, BLOCK);
     assert_eq!(readings.lead(), Samples::new(TARGET + OUTPUT_DELAY.get()));
     assert_eq!(OUTPUT_DELAY, Samples::new(31));
 }
@@ -411,14 +413,15 @@ fn a_new_start_keeps_the_ratio_the_loop_learned() {
     assert!((ppm - 500.0).abs() < 100.0, "the ratio is {ppm} ppm");
 }
 
-/// A target under what a block reads cannot be kept: it is raised to the block at the top of the
-/// band and two frames (67 for 64), which the lead states, and a producer of a block at a time is
-/// then played without a loss.
+/// The target is what a block reads at the top of the band and two frames (67 for 64), the block
+/// and the write, and 5 ms, which the lead states; a producer of a block at a time is then played
+/// without a loss.
 #[test]
-fn a_target_under_a_block_is_raised_to_it() {
-    let mut bench = Following::new(0, BLOCK);
-    assert_eq!(bench.readings.lead(), Samples::new(67) + OUTPUT_DELAY);
-    bench.push(67 + 1 - BLOCK, 0.5);
+fn the_target_is_made_of_the_read_the_write_and_the_reserve() {
+    const GOAL: usize = 67 + 64 + 64 + 240;
+    let mut bench = Following::new(GOAL, BLOCK);
+    assert_eq!(bench.readings.lead(), Samples::new(GOAL) + OUTPUT_DELAY);
+    bench.push(GOAL + 1 - BLOCK, 0.5);
     for _ in 0..500 {
         bench.push(BLOCK, 0.5);
         assert!(bench.rig.block(BLOCK)[0][BLOCK - 1] > 0.4);
@@ -648,7 +651,7 @@ impl Following {
             ChannelMap::MONO,
             Samples::new(16_384),
             RATE,
-            Samples::new(target),
+            write_for(target, block),
         );
         Self {
             rig: Rig::new(&mut end, block),
@@ -705,7 +708,7 @@ fn a_block_allocates_nothing_while_the_ratio_moves_and_the_ring_runs_dry() {
         ChannelMap::STEREO,
         Samples::new(CAPACITY),
         RATE,
-        Samples::new(TARGET),
+        write_for(1500, 512),
     );
     let mut rig = Rig::new(&mut end.with_bandwidth(LoopBandwidth::MAX), 512);
     let frames = vec![0.25_f32; 2 * 1000];
@@ -737,16 +740,18 @@ fn a_block_allocates_nothing_while_the_ratio_moves_and_the_ring_runs_dry() {
 
 /// The longest block the cuts of [`cut`] are made of.
 const LONGEST: usize = 256;
+/// The target of [`cut`], in blocks of [`LONGEST`].
+const CUT_TARGET: usize = 1024;
 
 /// The first `frames` frames a following reader at 1 Hz plays of `signal`, in blocks of `block`,
 /// for a producer `drift_ppm` fast whose frames do not follow the blocks: at the block that starts
-/// at the output frame `n` it has written `TARGET + 1 + floor(n (1 + d))` of them.
+/// at the output frame `n` it has written `CUT_TARGET + 1 + floor(n (1 + d))` of them.
 fn cut(drift_ppm: f64, block: usize, frames: usize, signal: &dyn Fn(usize) -> f64) -> Vec<f64> {
     let (end, mut writer, readings) = following::<f64>(
         ChannelMap::MONO,
         Samples::new(CAPACITY),
         RATE,
-        Samples::new(TARGET),
+        write_for(CUT_TARGET, LONGEST),
     );
     let mut rig = Rig::new(&mut end.with_bandwidth(LoopBandwidth::MAX), LONGEST);
     let drift = drift_ppm * 1e-6;
@@ -754,7 +759,7 @@ fn cut(drift_ppm: f64, block: usize, frames: usize, signal: &dyn Fn(usize) -> f6
     let mut played = Vec::with_capacity(frames + block);
     while played.len() < frames {
         let n = played.len();
-        let total = TARGET + 1 + (n as f64 * (1.0 + drift)).floor() as usize;
+        let total = CUT_TARGET + 1 + (n as f64 * (1.0 + drift)).floor() as usize;
         let new: Vec<f64> = (written..total).map(signal).collect();
         writer.push(mono(&new)).expect("the queue has room");
         written = total;

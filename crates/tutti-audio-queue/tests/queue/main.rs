@@ -8,8 +8,8 @@ mod follow;
 mod long;
 mod position;
 mod prepare;
-mod rhythm;
 mod support;
+mod sweep;
 mod threads;
 
 #[global_allocator]

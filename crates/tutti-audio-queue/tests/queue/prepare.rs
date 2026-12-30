@@ -1,6 +1,7 @@
 //! What a reading end refuses when a reader is prepared, and that one can be prepared again.
 
 use crate::support::{RATE, Rig, Setup, exact, following, mono, ramp};
+use tutti_audio_queue::following_capacity;
 use tutti_audio_queue::{QueueError, queue};
 use tutti_buffers::ChannelMap;
 use tutti_units::{SampleRate, Samples};
@@ -37,21 +38,25 @@ fn a_reader_at_another_rate_is_refused_by_name_with_both_rates() {
     assert_eq!(refusal(&mut following, SampleRate::HZ_44100, 64), error);
 }
 
-/// The queue must hold the target 300, the resampler's delay of 32 and the input of a block of 64
-/// at 1000 ppm over unity (64.064, so 65 frames, and the resampler's two frames of margin).
+/// For reads of 64 and writes of 300 the queue must hold the input of a read (64 frames at 1.001,
+/// and two: 67), twice the read and the write, and twice 5 ms at 48 kHz.
 #[test]
-fn a_queue_too_small_for_the_target_the_delay_and_a_block_is_refused_with_need_and_have() {
-    let (mut bench, _writer, _readings) =
-        following::<f32>(ChannelMap::MONO, Samples::new(380), RATE, Samples::new(300));
-    let QueueError::TooSmall { need, have } = refusal(&mut bench, RATE, 64) else {
-        panic!("not refused as too small");
-    };
-    assert_eq!(have, Samples::new(380));
-    let floor = 300 + 32 + 65;
-    assert!(
-        (floor..=floor + 4).contains(&need.get()),
-        "the queue needs {} frames, the analytic figure is {floor}",
-        need.get()
+fn a_queue_under_the_capacity_for_its_read_and_write_is_refused_with_need_and_have() {
+    const NEED: usize = 67 + 2 * (64 + 300) + 2 * 240;
+    let need = following_capacity(RATE, Samples::new(64), Samples::new(300));
+    assert_eq!(need, Samples::new(NEED));
+    let (mut bench, _writer, _readings) = following::<f32>(
+        ChannelMap::MONO,
+        Samples::new(NEED - 1),
+        RATE,
+        Samples::new(300),
+    );
+    assert_eq!(
+        refusal(&mut bench, RATE, 64),
+        QueueError::TooSmall {
+            need,
+            have: Samples::new(NEED - 1)
+        }
     );
     // A queue of exactly what was asked is accepted.
     let (mut fits, _writer, _readings) =

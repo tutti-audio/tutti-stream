@@ -44,26 +44,24 @@ Why things are as they are. The behaviour itself is in the documentation of each
 
 ### The queue's following reader
 
-What a caller is promised:
+What a caller is promised: with no read longer than prepared for and no write longer than stated,
+in a queue that was accepted, there is no gap once sound has started and no push finds the queue
+full. A longer read is served on the same terms while the queue holds what they ask of it, after at
+most one refill. A callback later than the reserve is not covered.
 
-1. For reads of the length prepared for, a target that covers the read's input, the largest burst
-   between two reads and a second of drift, in a queue with room for one burst above it, gives no
-   gap and refuses no push.
-2. A longer read raises the target and silences nothing, unless the queue has less than that read
-   takes.
-3. `TooLong` means the queue cannot hold what the read takes.
-
-- **The caller states the burst**, and the reader does not learn it. What counts is all that
-  arrives between two reads, in however many pushes, and whoever drives the writer knows that
-  before the first one.
-- **The target only rises** because a read of a length that came once comes again. The price is
+- **The caller states the longest read and the longest write**, the two things it knows. What can
+  arrive between two reads is their sum, which the library adds up: a caller that had to would
+  leave out its own read.
+- **A queue with too little room is refused when the reader is prepared**, not steered through. A
+  reader that learns from refused pushes and asks for less has states that nothing brings it back
+  from, and learns nothing from a writer that looks at the room before it pushes.
+- **The reserve is 5 ms on each side**, of what stays queued and of the room above it. The steering
+  takes some seconds to find a writer's clock, and one second of drift, 48 frames at 48 kHz, left
+  gaps at 990 ppm.
+- **The target only rises**, because a read of a length that came once comes again. The price is
   delay, which the lead readings state.
 - **A rise moves the drift loop's set point with it.** Left where it was, the loop would drain the
   queue back to the old depth.
-- **A refused push lowers what the reader is after**, since a queue with too little room never
-  gets there. Before there is a set point, the next start waits for less. After, only a reader that
-  reads as slowly as it can lowers it: a reader that stalls also fills its queue, and would
-  otherwise lose depth at each stall with nothing to give it back.
 
 ### Sources and conversion
 
