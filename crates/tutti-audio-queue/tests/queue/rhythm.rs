@@ -5,7 +5,7 @@ use tutti_audio_queue::{FollowReader, FollowReadings, OUTPUT_DELAY, ReadError, W
 use tutti_buffers::{ChannelCount, ChannelMap, PlanesBuf};
 use tutti_units::{Frame, Samples};
 
-/// A following reader prepared for reads of 64, and a writer on the same clock that pushes only
+/// A following reader prepared for reads of 64 unless said otherwise, and a writer on the same clock that pushes only
 /// what fits, a fixed number of frames at once.
 struct Stream {
     reader: FollowReader<f32>,
@@ -19,12 +19,17 @@ struct Stream {
 
 impl Stream {
     fn new(target: usize, capacity: usize, write: usize) -> Self {
+        Self::prepared(64, target, capacity, write)
+    }
+
+    /// The same for a reader prepared for reads of `block`.
+    fn prepared(block: usize, target: usize, capacity: usize, write: usize) -> Self {
         let (writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(capacity), RATE)
             .expect("the queue is made");
         let mut end = end.follow(Samples::new(target));
         let readings = end.readings();
         let reader = end
-            .prepare(RATE, Samples::new(64))
+            .prepare(RATE, Samples::new(block))
             .expect("the reader is made");
         Self {
             reader,
@@ -160,4 +165,110 @@ fn a_push_that_does_not_fit_starts_the_reader() {
     assert_eq!(stream.read(64), Ok(64), "under the target");
     assert!(!stream.push(1600));
     assert_eq!(stream.read(64), Ok(OUTPUT_DELAY.get()));
+}
+
+/// A writer that cannot wait, as a sound card cannot, drops what does not fit. Where the queue has
+/// too little room above the read and the write for the fill the reader is after, the reader asks
+/// for less until the writer is no longer refused.
+#[test]
+fn a_writer_that_is_refused_brings_the_set_point_down() {
+    for (read, write) in [(1500, 480), (900, 1024)] {
+        for phase in [0, 137] {
+            let mut stream = Stream::new(1024, 2048, write);
+            // The frames the writer dropped, and the silent ones, from 20 s on.
+            let (mut dropped, mut silent) = (0, 0);
+            while stream.time < 48_000 * 60 {
+                let late = stream.time >= 48_000 * 20;
+                while stream.written < stream.time + read + phase {
+                    if !stream.push(write) && late {
+                        dropped += write;
+                    }
+                    stream.written += write;
+                }
+                let gap = stream.read(read).expect("the queue holds the read");
+                silent += if late { gap } else { 0 };
+            }
+            assert_eq!(
+                (dropped, silent),
+                (0, 0),
+                "reads of {read}, writes of {write}, {phase} ahead"
+            );
+        }
+    }
+}
+
+/// The same once there is a set point: a writer that starts to write more at once than the queue
+/// has room for above it drops frames until the set point has come down, and none after.
+#[test]
+fn a_set_point_the_writer_no_longer_fits_over_comes_down() {
+    let mut stream = Stream::new(1900, 2048, 64);
+    stream.run(64, 3);
+    let lead = stream.readings.lead();
+    let mut dropped = 0;
+    let from = stream.time;
+    while stream.time < from + 48_000 * 60 {
+        while stream.written < stream.time + 64 {
+            if !stream.push(480) && stream.time >= from + 48_000 * 20 {
+                dropped += 480;
+            }
+            stream.written += 480;
+        }
+        assert_eq!(stream.read(64), Ok(0));
+    }
+    assert_eq!(dropped, 0);
+    assert!(stream.readings.lead() + Samples::new(64) < lead);
+}
+
+/// A reader that stops for a second while a writer that cannot wait goes on: the writer is refused
+/// all that second. Once the reader is back the set point is where it was, and the next late write
+/// is no gap.
+#[test]
+fn a_reader_that_stalls_keeps_its_set_point() {
+    for (capacity, write) in [(2048, 64), (2048, 480), (8192, 480)] {
+        let mut stream = Stream::new(1024, capacity, write);
+        stream.run(64, 5);
+        let lead = stream.readings.lead();
+        for _ in 0..48_000 / write {
+            let _ = stream.push(write);
+            stream.written += write;
+        }
+        stream.time = stream.written;
+        stream.run(64, 60);
+        let after = stream.readings.lead();
+        // The writer is late by half of what the queue has at its lowest.
+        stream.written += 256;
+        let silent = stream.run(64, 5);
+        assert_eq!(silent, 0, "{capacity}, writes of {write}: lead {after:?}");
+        assert!(
+            after + Samples::new(64) >= lead,
+            "{capacity}: {lead:?} -> {after:?}"
+        );
+    }
+}
+
+/// For reads of the length prepared for, a target that covers the read's input, the burst between
+/// two reads and a second of drift, in a queue with room for a burst above it: no gap, and no push
+/// refused.
+#[test]
+fn a_target_that_covers_read_burst_and_drift_has_no_gap() {
+    for read in [64_usize, 512, 900, 1500] {
+        for write in [256, 480, 1024, 4096] {
+            // The input of the read is its frames, 0.1% and two more.
+            let target = read + read.div_ceil(1000) + 2 + write + 48;
+            // The writer pushes all that is due before a read, in pushes of `write`.
+            let burst = read.div_ceil(write) * write;
+            // A burst above the target, and a little for what the resampler takes ahead.
+            let mut stream = Stream::prepared(read, target, target + burst + 64, write);
+            let mut silent = 0;
+            while stream.time < 48_000 * 10 {
+                while stream.written < stream.time + read {
+                    assert!(stream.push(write), "reads of {read}, writes of {write}");
+                    stream.written += write;
+                }
+                let gap = stream.read(read).expect("the queue holds the read");
+                silent += if stream.time > 48_000 { gap } else { 0 };
+            }
+            assert_eq!(silent, 0, "reads of {read}, writes of {write}");
+        }
+    }
 }

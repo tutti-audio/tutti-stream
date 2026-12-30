@@ -1,7 +1,6 @@
 //! A queue as it is made: the writer, and the reading end before a reader is chosen.
 
 use crate::lend::Lender;
-use crate::pace::Pace;
 use crate::writer::{RingEnd, Writer, ring};
 use crate::{ExactEnd, FollowingEnd, Positions, QueueError};
 use tutti_buffers::{ChannelMap, Float};
@@ -47,7 +46,8 @@ pub fn queue<F: Float>(
     // The reader's writer of the count is opened from this each time a reader is prepared.
     let (losses, reading) = counter::<Samples>();
     drop(losses);
-    let (writer, ring, pace) = ring(map, capacity, rate, reading.clone());
+    let (refused, refusals) = counter::<u64>();
+    let (writer, ring) = ring(map, capacity, rate, reading.clone(), refused);
     let end = ReadEnd {
         map,
         rate,
@@ -55,7 +55,7 @@ pub fn queue<F: Float>(
         positions: writer.positions(),
         ring: Lender::new(ring),
         losses: reading,
-        pace,
+        refusals,
     };
     Ok((writer, end))
 }
@@ -77,7 +77,8 @@ pub struct ReadEnd<F: Float> {
     pub(crate) positions: Positions,
     pub(crate) ring: Lender<RingEnd<F>>,
     pub(crate) losses: Counter<Samples>,
-    pub(crate) pace: Pace,
+    /// The writer's pushes that found no room.
+    pub(crate) refusals: Counter<u64>,
 }
 
 impl<F: Float> ReadEnd<F> {
@@ -96,8 +97,10 @@ impl<F: Float> ReadEnd<F> {
 
     /// Follows the writer's clock, keeping `target` frames waiting.
     ///
-    /// Take it when the writer runs on a clock of its own, such as a second sound card. See
-    /// [`FollowReader`](crate::FollowReader#choosing-the-target-and-capacity) for the number.
+    /// Take it when the writer runs on a clock of its own, such as a second sound card. The target
+    /// has to cover the largest read's input, the largest burst between two reads and a second of
+    /// drift; too little gives gaps, which are counted. See
+    /// [`FollowReader`](crate::FollowReader#choosing-the-target-and-capacity).
     ///
     /// # Examples
     ///

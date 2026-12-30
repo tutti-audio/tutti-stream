@@ -108,7 +108,7 @@ pub enum ReadError {
         /// The channels of the output.
         given: ChannelCount,
     },
-    /// The read is longer than the queue can ever serve a following reader.
+    /// A read takes more of the queue than a following reader's queue holds.
     #[error("a read this long needs a queue of {} frames and it holds {}", .need.get(), .have.get())]
     TooLong {
         /// The capacity a queue needs for this read.

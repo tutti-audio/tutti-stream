@@ -90,7 +90,6 @@ mod error;
 mod exact;
 mod follow;
 mod lend;
-mod pace;
 mod position;
 mod writer;
 

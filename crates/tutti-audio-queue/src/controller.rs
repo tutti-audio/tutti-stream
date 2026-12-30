@@ -283,6 +283,24 @@ impl FillController {
         self.filtered = [0.0; 2];
     }
 
+    pub(crate) fn raise(&mut self, by: Samples) {
+        let frames = by.get() as f64;
+        match &mut self.set_point {
+            Some(set_point) => *set_point += frames,
+            None => self.sum += frames * self.span,
+        }
+    }
+
+    /// Lowers the set point to `step` under the fill as the loop has it, or under the set point
+    /// itself if that is less, and no lower than `least`. Nothing before there is a set point.
+    pub(crate) fn give_way(&mut self, step: Samples, least: Samples) {
+        if let Some(set_point) = &mut self.set_point {
+            let [_, error] = self.filtered;
+            let fill = (*set_point + error).round().min(*set_point);
+            *set_point = (fill - step.get() as f64).max(least.get() as f64);
+        }
+    }
+
     /// Forgets the set point and everything the loop learned.
     ///
     /// # Examples
@@ -302,16 +320,6 @@ impl FillController {
     pub fn reset(&mut self) {
         self.integral = 0.0;
         self.restart();
-    }
-
-    /// Moves the fill the loop keeps up by `frames`, or what it has averaged so far while it has
-    /// none, and keeps everything else: for a queue that is to run deeper from here on.
-    pub(crate) fn raise(&mut self, frames: Samples) {
-        let frames = frames.get() as f64;
-        match &mut self.set_point {
-            Some(set_point) => *set_point += frames,
-            None => self.sum += frames * self.span,
-        }
     }
 
     /// Returns the ratio to read the next block at.
