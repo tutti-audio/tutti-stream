@@ -44,9 +44,10 @@ Why things are as they are. The behaviour itself is in the documentation of each
 ### Sources and conversion
 
 - A source at another rate is converted before it plays, as a value the app runs, or read at the other rate as it
-  plays (`ResampledSource`), which gives the same audio. The sink of a conversion states the rate (an `AudioSink`
-  has a `SignalSpec`; an `AudioBuf` is the sink in memory), and its channels are the source's or the conversion is
-  refused.
+  plays (`ResampledSource`), which gives the same audio. Where the source fails, `ResampledSource` gives none of
+  the block that reaches the failure, so it stops short of where a conversion does.
+- The sink of a conversion states the rate (an `AudioSink` has a `SignalSpec`; an `AudioBuf` is the sink in
+  memory), and its channels are the source's or the conversion is refused.
 - A `step` reads at most a chunk. The app reads progress between steps and drops the conversion to stop: there is
   no callback and no flag.
 - A source that fails is converted up to the failure, so what the sink has does not depend on the chunk.
@@ -64,9 +65,10 @@ Why things are as they are. The behaviour itself is in the documentation of each
 - **A chain is not read.** A file appended to another, or an Ogg file with several streams, is refused at open
   (`OpenError::LaterParts`): a source states one length and reads any place of it. Reading a chain whole needs the
   length of all its parts and a seek back into an earlier one, which the decoders do not have.
-- **A second native FLAC file appended to the first is left out without an error.** It breaks RFC 9639, and
-  `tutti-flac` looks at what follows the last frame only when it decodes that frame in order, so finding it would
-  take reading the file at each open.
+- **A second native FLAC file appended to the first is not refused at open.** It breaks RFC 9639, and `tutti-flac`
+  looks at what follows the last frame only when it decodes that frame in order, so finding it would take reading
+  the file at each open. A conversion, a `ResampledSource` and a feeder read the first and leave it out without an
+  error; a read of the source that asks for more than is left fails with `DecodeError::InvalidData`.
 - **A FLAC file whose format changes opens and fails at the change.** Its length counts every part, and a read that
   reaches the next one fails with `DecodeError::PartEnd`.
 
