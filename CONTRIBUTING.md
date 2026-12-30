@@ -20,7 +20,8 @@ real-time primitives are [tutti-rt](https://github.com/tutti-audio/tutti-rt)'s.
 | 0 | [`tutti-audio-paging`](crates/tutti-audio-paging) | Playing samples too long to keep in memory: pages of their frames in a fixed number of slots, the swap messages that fill and empty them, and the plan of what to load next. No file I/O and no thread. `no_std` (with `alloc`). |
 | 1 | [`tutti-stream`](crates/tutti-stream) | Recorded audio read by position: `AudioSource`, `MemorySource` and the decoders' sources, `ResampledSource` and `Conversion` to another sample rate, and `Feeder` and `VoiceFeeder`, which load pages on one thread for an audio thread to read. It starts no thread. `std`. |
 
-A crate depends only on crates of a lower level.
+A crate depends only on crates of a lower level. `ci/check-layers.sh` checks that, and that the
+table says so.
 
 The adapters of `tutti-stream` over WAV, AIFF, FLAC, MP3 and Ogg Vorbis files are each behind the
 feature of its format, and CI builds each alone.
@@ -40,6 +41,32 @@ Why things are as they are. The behaviour itself is in the documentation of each
   of one place a slot carry the slots, and a slot has one swap unanswered, so neither ring is full and no buffer
   is freed on the audio side. There is no loom model of them: the only shared state is the rings, and `rtrb` is not
   built on loom's atomics.
+
+### The queue's following reader
+
+What a caller is promised: with no read longer than prepared for and no write longer than stated,
+in a queue that was accepted, there is no gap once sound has started and no push finds the queue
+full. The writes are of one length, up to a quarter of a second, or of any length up to 40 ms. A
+read longer than prepared for brings one gap, and is then served on the same terms while the queue
+holds what they ask of it. Late callbacks are covered only as far as the reserve, which they share
+with the drift.
+
+- **The caller states the longest read and the longest write**, the two things it knows. What can
+  arrive between two reads is their sum, which the library adds up: a caller that had to would
+  leave out its own read.
+- **A queue with too little room is refused when the reader is prepared**, not steered through. A
+  reader that learns from refused pushes and asks for less has states that nothing brings it back
+  from, and learns nothing from a writer that looks at the room before it pushes.
+- **The reserve is 5 ms on each side**, of what stays queued and of the room above it. The steering
+  takes some seconds to find a writer's clock, and one second of drift, 48 frames at 48 kHz, left
+  gaps at 990 ppm.
+- **Long writes of differing lengths are not promised.** The set point is the fill averaged over
+  the first second, which is few such writes. Averaging over longer is worse, as the drift adds up
+  until the loop steers.
+- **The target only rises**, because a read of a length that came once comes again. The price is
+  delay, which the lead readings state.
+- **A rise refills the queue**, as a start does. Going on and filling at the pace of the steering,
+  0.1% of the speed, leaves the queue short of the new target for minutes, and it can run dry then.
 
 ### Sources and conversion
 
@@ -81,6 +108,7 @@ cargo test --workspace --all-features --locked
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features --locked
 cargo deny check
 ci/check-revisions.sh Cargo.lock
+ci/check-layers.sh
 ```
 
 `.github/workflows/ci.yml` also lints and tests with no features, builds the crates that are not

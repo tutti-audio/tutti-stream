@@ -40,14 +40,15 @@ pub enum QueueError {
         /// The rate of the reader.
         reader: SampleRate,
     },
-    /// The queue of a [`FollowReader`](crate::FollowReader) is too small for its target fill.
+    /// The queue of a [`FollowReader`](crate::FollowReader) is too small for its longest read and
+    /// write.
     #[error(
-        "the queue holds {} frames and the following reader needs {} (the target fill and one \
-         block's input at the fastest ratio)", .have.get(), .need.get()
+        "the queue holds {} frames and the following reader needs {} for its longest read and \
+         write", .have.get(), .need.get()
     )]
     TooSmall {
-        /// The smallest capacity that works: the target fill and what one block reads at the
-        /// fastest ratio, with room for the resampler's window.
+        /// The smallest capacity that works, as
+        /// [`following_capacity`](crate::following_capacity) gives it.
         need: Samples,
         /// The capacity the queue has.
         have: Samples,
@@ -108,7 +109,8 @@ pub enum ReadError {
         /// The channels of the output.
         given: ChannelCount,
     },
-    /// The read is longer than the queue can ever serve a following reader.
+    /// A read longer than prepared for, for which the queue of a following reader is too
+    /// small.
     #[error("a read this long needs a queue of {} frames and it holds {}", .need.get(), .have.get())]
     TooLong {
         /// The capacity a queue needs for this read.

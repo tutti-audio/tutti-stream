@@ -1,14 +1,12 @@
 //! Reads longer than the block a following reader was prepared for.
 
-use crate::support::{RATE, mono};
+use crate::support::{RATE, mono, target, write_for};
 use tutti_audio_queue::{FollowReader, FollowReadings, ReadError, Writer, queue};
 use tutti_buffers::{ChannelCount, ChannelMap, PlanesBuf};
 use tutti_units::{Frame, Samples};
 
 /// The frames a writer pushes at once, unless a test says otherwise.
 const WRITE: usize = 256;
-/// What one read of the prepared block takes at the most: 256 frames at 1.001, and two.
-const BLOCK_READS: usize = 259;
 
 /// A following reader prepared for reads of 256, and a writer on the same clock.
 struct Bench {
@@ -26,10 +24,10 @@ struct Bench {
 }
 
 impl Bench {
-    fn new(target: usize, capacity: usize, lags: bool) -> Self {
+    fn new(longest_write: usize, capacity: usize, lags: bool) -> Self {
         let (writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(capacity), RATE)
             .expect("the queue is made");
-        let mut end = end.follow(Samples::new(target));
+        let mut end = end.follow(Samples::new(longest_write));
         let readings = end.readings();
         let reader = end
             .prepare(RATE, Samples::new(256))
@@ -93,38 +91,48 @@ impl Bench {
     }
 }
 
-/// With the input already queued, a read longer than any before is silent once at the most, where
-/// the queue does not yet hold the raised target (the read and the room for a write), and nothing
-/// lacks after.
+/// A read longer than any before refills the queue to the new target once, also with its own input
+/// queued: the silence is counted, and nothing lacks after.
 #[test]
-fn a_longer_read_with_its_input_queued_is_silent_once_at_the_most() {
+fn a_longer_read_refills_the_queue_once() {
     for long in [1024, 4096] {
         for short in [0, 600] {
-            let mut bench = Bench::new(512, 1 << 16, false);
+            let mut bench = Bench::new(WRITE, 1 << 16, false);
             for _ in 0..short {
                 bench.read(256).1.expect("served");
             }
-            let (_, all, late) = bench.run(long);
+            let (first, all, late) = bench.run(long);
             assert_eq!(late, 0, "{long} after {short}");
-            assert!(all <= long + 31, "{long} after {short}: {all} silent");
+            // The resampler's delay is silent after a start too.
+            let most = target(long, WRITE).next_multiple_of(long) + 31;
+            assert!(
+                first > 0 && all <= most,
+                "{long} after {short}: {all} silent"
+            );
+            if short > 0 {
+                let lost = bench.readings.losses().get();
+                assert!(
+                    lost > 0 && lost + 31 >= all,
+                    "{long}: {lost} counted of {all}"
+                );
+            }
         }
     }
 }
 
 /// With the input of each read's own time not queued yet, the queue fills once to the raised
-/// target and then keeps up. That fill is the read and, above it, the room the target had above a
-/// read of the block, which the raised target keeps.
+/// target and then keeps up.
 #[test]
 fn a_longer_read_with_its_input_late_fills_once_and_then_keeps_up() {
     for long in [1024, 4096] {
-        let mut bench = Bench::new(512, 1 << 16, true);
+        let mut bench = Bench::new(WRITE, 1 << 16, true);
         for _ in 0..600 {
             bench.read(256).1.expect("served");
         }
         let (_, all, late) = bench.run(long);
         assert_eq!(late, 0, "{long}");
-        let room = 512 - BLOCK_READS;
-        assert!(all > 0 && all <= long + room + 63, "{long}: {all} silent");
+        let filled = target(long, WRITE);
+        assert!(all > 0 && all <= filled + 63, "{long}: {all} silent");
         assert!(
             bench.readings.lead() > Samples::new(long),
             "the target was not raised"
@@ -132,16 +140,14 @@ fn a_longer_read_with_its_input_late_fills_once_and_then_keeps_up() {
     }
 }
 
-/// Reads longer than prepared whose lengths no write divides, at either drift: the room for a
-/// write above one block is kept above the longer read, so nothing lacks after the first fill.
+/// Reads longer than prepared whose lengths no write divides, at either drift: the target is made
+/// again for the longer read, so nothing lacks after the first fill.
 #[test]
 fn a_longer_read_keeps_the_room_for_a_write() {
     for long in [1000, 1024, 1100, 2000, 3000, 4096] {
         for write in [256, 480] {
             for drift in [-2e-4, 0.0, 2e-4] {
-                // The target a caller is told to ask for: a read of the block and one write.
-                let target = BLOCK_READS + write;
-                let mut bench = Bench::new(target, 1 << 16, true);
+                let mut bench = Bench::new(write, 1 << 16, true);
                 bench.write = write;
                 bench.drift = drift;
                 for _ in 0..600 {
@@ -150,8 +156,8 @@ fn a_longer_read_keeps_the_room_for_a_write() {
                 let (_, all, late) = bench.run(long);
                 let which = format!("reads of {long}, writes of {write}, drift {drift}");
                 assert_eq!(late, 0, "{which}");
-                // The first fill: the longer read, the room for a write above it, the delay.
-                assert!(all <= long + write + 63, "{which}: {all} silent");
+                // The first fill: the new target, and the delay.
+                assert!(all <= target(long, write) + 63, "{which}: {all} silent");
             }
         }
     }
@@ -160,7 +166,7 @@ fn a_longer_read_keeps_the_room_for_a_write() {
 /// A read the queue cannot serve is refused and silent, takes nothing, and the next read plays.
 #[test]
 fn a_read_the_queue_is_too_small_for_takes_nothing() {
-    let mut bench = Bench::new(512, 2048, false);
+    let mut bench = Bench::new(WRITE, 2048, false);
     for _ in 0..100 {
         bench.read(256).1.expect("served");
     }
@@ -185,7 +191,7 @@ fn a_read_the_queue_is_too_small_for_takes_nothing() {
 
 #[test]
 fn a_read_of_another_width_is_refused_by_either_reader() {
-    let mut bench = Bench::new(512, 4096, false);
+    let mut bench = Bench::new(WRITE, 4096, false);
     let mut stereo = PlanesBuf::<f32>::zero(ChannelCount::STEREO, Samples::new(64));
     let width = Err(ReadError::Width {
         queue: ChannelCount::MONO,
@@ -219,7 +225,8 @@ fn a_read_of_another_width_is_refused_by_either_reader() {
 fn a_read_in_pieces_that_runs_dry_counts_all_it_lacked() {
     let (mut writer, end) =
         queue::<f32>(ChannelMap::MONO, Samples::new(4096), RATE).expect("the queue is made");
-    let mut end = end.follow(Samples::new(512));
+    // A target of 1600 for reads of 384: the longer read raises it to that.
+    let mut end = end.follow(write_for(1600, 384));
     let readings = end.readings();
     let mut reader = end
         .prepare(RATE, Samples::new(64))
@@ -230,13 +237,12 @@ fn a_read_in_pieces_that_runs_dry_counts_all_it_lacked() {
             .read(Frame::new(0), &mut out.as_planes_mut())
             .expect("served");
     };
-    // The longer read raises the target to 832: what it takes, 387, and the 445 that 512 had
-    // above a read of the block.
     read(384);
-    writer.push(mono(&[0.5_f32; 833])).expect("there is room");
-    // The start takes 385 frames and leaves 448; the next read leaves 64.
-    read(384);
-    read(384);
+    writer.push(mono(&[0.5_f32; 1601])).expect("there is room");
+    // The start takes 385 frames and leaves 1216; three reads more leave 64.
+    for _ in 0..4 {
+        read(384);
+    }
     assert_eq!(readings.losses(), Samples::ZERO);
     // One piece is served, and the five after it have nothing.
     read(384);

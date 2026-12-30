@@ -93,15 +93,26 @@ pub(crate) fn exact<F: Float>(
     (end, writer)
 }
 
+/// The frames a following reader at 48 kHz keeps waiting for reads of `read` frames and writes of
+/// `write`: the read's input, the read and the write, and 5 ms.
+pub(crate) const fn target(read: usize, write: usize) -> usize {
+    read + read.div_ceil(1000) + 2 + read + write + 240
+}
+
+/// The longest write that makes the target `target` for reads of `read` frames.
+pub(crate) fn write_for(target: usize, read: usize) -> Samples {
+    Samples::new(target - crate::support::target(read, 0))
+}
+
 /// A queue whose reader follows its writer.
 pub(crate) fn following<F: Float + rubato::Sample>(
     map: ChannelMap,
     capacity: Samples,
     rate: SampleRate,
-    target: Samples,
+    longest_write: Samples,
 ) -> (Followed<F>, Writer<F>, FollowReadings) {
     let (writer, end) = queue(map, capacity, rate).expect("the queue is made");
-    let end = end.follow(target);
+    let end = end.follow(longest_write);
     let readings = end.readings();
     let end = Followed {
         end,

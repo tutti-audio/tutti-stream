@@ -10,15 +10,12 @@ use tutti_units::{SampleRate, Samples};
 /// Creates a queue for the channels of `map`: its writer and its reading end.
 ///
 /// The queue holds `capacity` frames. `rate` is the sample rate it is written at, and its reader
-/// runs at the same. This allocates.
+/// runs at the same. This allocates, and like any allocation it aborts the process if there is not
+/// the memory.
 ///
 /// # Errors
 ///
 /// Returns [`QueueError::TooLarge`] for a queue of more bytes than memory can address.
-///
-/// # Panics
-///
-/// Aborts, as any allocation does, if there is not the memory for a queue that large.
 ///
 /// # Examples
 ///
@@ -94,19 +91,23 @@ impl<F: Float> ReadEnd<F> {
         ExactEnd::new(self)
     }
 
-    /// Follows the writer's clock, keeping `target` frames waiting.
+    /// Follows the writer's clock.
     ///
-    /// Take it when the writer runs on a clock of its own, such as a second sound card. See
-    /// [`FollowReader`](crate::FollowReader#choosing-the-target-and-capacity) for the number.
+    /// Take it when the writer runs on a clock of its own, such as a second sound card.
+    /// `longest_write` is all that the writer adds at once, in however many pushes: for a sound
+    /// card, its longest callback. With the longest read, which
+    /// [`prepare`](crate::FollowingEnd::prepare) takes, it sets how many frames are kept waiting
+    /// and the capacity the queue must have: see
+    /// [`following_capacity`](crate::following_capacity).
     ///
     /// # Examples
     ///
     /// See [`FollowReader`](crate::FollowReader#examples).
     #[must_use]
-    pub fn follow(self, target: Samples) -> FollowingEnd<F>
+    pub fn follow(self, longest_write: Samples) -> FollowingEnd<F>
     where
         F: rubato::Sample,
     {
-        FollowingEnd::new(self, target)
+        FollowingEnd::new(self, longest_write)
     }
 }

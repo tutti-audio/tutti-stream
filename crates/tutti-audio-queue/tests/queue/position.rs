@@ -5,7 +5,7 @@
 //! frame's number: the angle of an output frame's two channels is the input position it was read
 //! at, whatever the resampler's gain.
 
-use crate::support::{RATE, Rig, exact, following};
+use crate::support::{RATE, Rig, exact, following, write_for};
 use std::f64::consts::TAU;
 use tutti_audio_queue::{
     ClockRatio, FollowReadings, LoopBandwidth, Position, Positions, Writer, queue,
@@ -55,7 +55,7 @@ impl<F: Float + rubato::Sample> Following<F> {
             ChannelMap::STEREO,
             Samples::new(CAPACITY),
             RATE,
-            Samples::new(TARGET),
+            write_for(TARGET, BLOCK),
         );
         Self {
             rig: Rig::new(&mut end.with_bandwidth(bandwidth), BLOCK),
@@ -390,7 +390,7 @@ fn a_following_reader_that_is_made_again_finds_no_frame_from_before() {
         ChannelMap::STEREO,
         Samples::new(CAPACITY),
         RATE,
-        Samples::new(TARGET),
+        write_for(TARGET, BLOCK),
     );
     let positions = writer.positions();
     push(&mut writer, 0, TARGET + 1);

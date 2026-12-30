@@ -97,7 +97,7 @@ pub use controller::{ClockRatio, FillController, LoopBandwidth};
 pub use end::{ReadEnd, queue};
 pub use error::{PushError, QueueError, ReadError, WidthMismatch};
 pub use exact::{ExactEnd, ExactReader};
-pub use follow::{FollowReader, FollowReadings, FollowingEnd, OUTPUT_DELAY};
+pub use follow::{FollowReader, FollowReadings, FollowingEnd, OUTPUT_DELAY, following_capacity};
 pub use position::{Position, Positions};
 pub use writer::Writer;
 

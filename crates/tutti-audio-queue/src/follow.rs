@@ -20,6 +20,68 @@ const SINC_LEN: usize = 64;
 /// The delay of the [`FollowReader`]'s resampler, 31 frames.
 pub const OUTPUT_DELAY: Samples = Samples::new(SINC_LEN / 2 - 1);
 
+/// How many of these make the reserve for drift in a second of frames: it is 5 ms.
+const RESERVES_A_SECOND: f64 = 200.0;
+
+/// Returns the least capacity of a queue at `rate` that a following reader can be prepared on for
+/// reads of at most `longest_read` frames and writes of at most `longest_write`.
+///
+/// A write is all that the writer adds at once, in however many pushes. Between two reads it can
+/// add a read and a write, the *burst*. The reader keeps a longest read's input, a burst and 5 ms
+/// waiting, its *target*, and the queue needs room for another burst and 5 ms above that. A read's
+/// input is its frames, 0.1% and two more.
+///
+/// The 5 ms are for drift. The steering takes some seconds to find a writer's clock, and at 1000
+/// ppm the clocks move apart by 1 ms a second; one second of that leaves gaps.
+///
+/// # Examples
+///
+/// A second sound card, both with callbacks of 512 frames at 48 kHz:
+///
+/// ```
+/// use tutti_audio_queue::following_capacity;
+/// use tutti_audio_queue::tutti_units::{SampleRate, Samples};
+///
+/// let block = Samples::new(512);
+/// let capacity = following_capacity(SampleRate::HZ_48000, block, block);
+/// // Twice 5 ms is 480 frames.
+/// assert_eq!(capacity, Samples::new(515 + 2 * (512 + 512) + 480));
+/// ```
+#[must_use]
+pub fn following_capacity(
+    rate: SampleRate,
+    longest_read: Samples,
+    longest_write: Samples,
+) -> Samples {
+    let above = burst(longest_read.get(), longest_write)
+        .get()
+        .saturating_add(reserve(rate).get());
+    Samples::new(
+        target_for(rate, longest_read.get(), longest_write)
+            .get()
+            .saturating_add(above),
+    )
+}
+
+/// The frames a following reader keeps waiting.
+fn target_for(rate: SampleRate, read: usize, write: Samples) -> Samples {
+    let parts = [burst(read, write), reserve(rate)];
+    parts.iter().fold(frames_taken(read), |sum, part| {
+        Samples::new(sum.get().saturating_add(part.get()))
+    })
+}
+
+/// The most the writer adds between two reads: what it adds while the longest of them is made,
+/// and a write.
+fn burst(read: usize, write: Samples) -> Samples {
+    Samples::new(read.saturating_add(write.get()))
+}
+
+/// What is kept for drift on either side of what the reads and writes move: 5 ms.
+fn reserve(rate: SampleRate) -> Samples {
+    Samples::new((rate.get() / RESERVES_A_SECOND).ceil() as usize)
+}
+
 /// What a [`FollowReader`] is doing, read from any thread without waiting.
 ///
 /// Clones read the same queue.
@@ -33,12 +95,17 @@ pub const OUTPUT_DELAY: Samples = Samples::new(SINC_LEN / 2 - 1);
 /// use tutti_audio_queue::tutti_units::{SampleRate, Samples};
 /// use tutti_audio_queue::{ClockRatio, queue};
 ///
-/// let (_writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(4096), SampleRate::HZ_48000)?;
-/// let readings = end.follow(Samples::new(1024)).readings();
+/// let rate = SampleRate::HZ_48000;
+/// let (_writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(8192), rate)?;
+/// let mut end = end.follow(Samples::new(512)); // the longest write
+/// let readings = end.readings();
 /// assert_eq!(readings.ratio(), ClockRatio::UNITY);
 /// assert_eq!(readings.fill(), Samples::ZERO);
-/// // The target fill plus the resampler's delay.
-/// assert_eq!(readings.lead(), Samples::new(1024 + 31));
+/// assert_eq!(readings.lead(), Samples::ZERO);
+///
+/// let _reader = end.prepare(rate, Samples::new(256))?; // the longest read
+/// // The target, 259 + 256 + 512 + 240 frames, plus the resampler's delay.
+/// assert_eq!(readings.lead(), Samples::new(1267 + 31));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug)]
@@ -106,7 +173,8 @@ impl FollowReadings {
     /// Returns about how far behind the writer the reader's output is, in frames.
     ///
     /// It is the fill the loop keeps plus the resampler's [`OUTPUT_DELAY`]. The distance at the
-    /// start of any one read is within one write and one read of it.
+    /// start of any one read is within one write and one read of it. It is zero until the first
+    /// [`prepare`](FollowingEnd::prepare), which is where the fill is known from.
     ///
     /// # Examples
     ///
@@ -127,7 +195,7 @@ impl FollowReadings {
 #[derive(Debug)]
 pub struct FollowingEnd<F: Float + rubato::Sample> {
     end: ReadEnd<F>,
-    target: Samples,
+    longest_write: Samples,
     bandwidth: LoopBandwidth,
     ratio: Gauge<ClockRatio>,
     fill: Gauge<u64>,
@@ -135,14 +203,14 @@ pub struct FollowingEnd<F: Float + rubato::Sample> {
 }
 
 impl<F: Float + rubato::Sample> FollowingEnd<F> {
-    pub(crate) fn new(end: ReadEnd<F>, target: Samples) -> Self {
+    pub(crate) fn new(end: ReadEnd<F>, longest_write: Samples) -> Self {
         // The reader's writers are opened from these each time it is prepared.
         let (_, ratio) = gauge(ClockRatio::UNITY);
         let (_, fill) = gauge(0_u64);
-        let (_, lead) = gauge((target + OUTPUT_DELAY).get() as u64);
+        let (_, lead) = gauge(0_u64);
         Self {
             end,
-            target,
+            longest_write,
             bandwidth: LoopBandwidth::DEFAULT,
             ratio,
             fill,
@@ -189,20 +257,23 @@ impl<F: Float + rubato::Sample> FollowingEnd<F> {
         }
     }
 
-    /// Makes the reader, for a caller running at `rate` that reads `block` frames at a time. It
-    /// allocates.
+    /// Makes the reader, for a caller running at `rate` whose longest read is of `longest_read`
+    /// frames. It allocates.
     ///
-    /// A read may be shorter or longer than `block`. A target under what a read of `block` takes
-    /// is raised to that. The queue and the readings carry on from the reader before, and the
-    /// resampler and the loop are built anew.
+    /// With no read longer than that and no write longer than the one
+    /// [`follow`](crate::ReadEnd::follow) was given, the reader brings no gap once it has
+    /// started, and no push finds the queue full, while the callbacks come on time. That is so for
+    /// writes of one length up to a quarter of a second, and for writes of differing lengths up to
+    /// 40 ms; longer ones can bring a gap now and then. The queue and the readings carry on from
+    /// the reader before, and the resampler and the loop are built anew.
     ///
     /// # Errors
     ///
     /// Returns [`QueueError::RateMismatch`] if `rate` is not the rate the queue is written at,
-    /// [`QueueError::ZeroBlock`] for a block of no frames, [`QueueError::BlockTooLong`] for one of
-    /// more frames than the queue holds, [`QueueError::AlreadyPrepared`] while an earlier reader is
-    /// alive, [`QueueError::TooSmall`] if the queue cannot hold the target
-    /// and one block's input, and [`QueueError::Resampler`] if the resampler cannot be built.
+    /// [`QueueError::ZeroBlock`] for a read of no frames, [`QueueError::BlockTooLong`] for one of
+    /// more frames than the queue holds, [`QueueError::AlreadyPrepared`] while an earlier reader
+    /// is alive, [`QueueError::TooSmall`] if the queue holds less than
+    /// [`following_capacity`] says, and [`QueueError::Resampler`] if the resampler cannot be built.
     ///
     /// # Examples
     ///
@@ -212,16 +283,16 @@ impl<F: Float + rubato::Sample> FollowingEnd<F> {
     /// use tutti_audio_queue::{QueueError, queue};
     ///
     /// let rate = SampleRate::HZ_48000;
-    /// let (_writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(100), rate)?;
+    /// let (_writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(1000), rate)?;
     /// let mut end = end.follow(Samples::new(512));
-    /// let refused = end.prepare(rate, Samples::new(64));
+    /// let refused = end.prepare(rate, Samples::new(256));
     /// assert!(matches!(refused, Err(QueueError::TooSmall { .. })));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn prepare(
         &mut self,
         rate: SampleRate,
-        block: Samples,
+        longest_read: Samples,
     ) -> Result<FollowReader<F>, QueueError> {
         if rate != self.end.rate {
             return Err(QueueError::RateMismatch {
@@ -229,7 +300,7 @@ impl<F: Float + rubato::Sample> FollowingEnd<F> {
                 reader: rate,
             });
         }
-        let block = block.get();
+        let block = longest_read.get();
         if block == 0 {
             return Err(QueueError::ZeroBlock);
         }
@@ -254,11 +325,8 @@ impl<F: Float + rubato::Sample> FollowingEnd<F> {
         )
         .map_err(QueueError::Resampler)?;
         let input_max = resampler.input_frames_max();
-        // The most a read of a block takes: its frames at the top of the band and the two the
-        // resampler's window takes ahead on a first read.
-        let block_reads = frames_taken(block);
-        let target = self.target.max(block_reads);
-        let need = Samples::new(target.get().saturating_add(input_max));
+        let target = target_for(rate, block, self.longest_write);
+        let need = following_capacity(rate, longest_read, self.longest_write);
         // A loan that is refused later in this call goes back when it drops.
         let (Some(ring), Some(losses), Some(ratio), Some(fill), Some(mut lead)) = (
             self.end.ring.lend(),
@@ -278,14 +346,15 @@ impl<F: Float + rubato::Sample> FollowingEnd<F> {
         }
         lead.set((target + OUTPUT_DELAY).get() as u64);
         Ok(FollowReader {
-            room: target.saturating_sub(block_reads),
+            rate,
+            longest_write: self.longest_write,
+            longest_read: block,
             ring,
             resampler,
             controller: FillController::new(rate).with_bandwidth(self.bandwidth),
             target,
             block,
             capacity,
-            input_max,
             cut_short: 0,
             lead,
             state: State::Filling { lost: false },
@@ -381,27 +450,30 @@ impl Cursor {
 ///
 /// Reading allocates, locks and waits for nothing. Drop it off the audio thread.
 ///
-/// # Choosing the target and capacity
+/// # The target and the capacity
 ///
-/// The target is what protects against gaps. It must cover what one callback of your sound card
-/// reads before the writer can write again, plus one write, plus what the drift adds in a second
-/// (48 frames at 1000 ppm and 48 kHz). Without the room for one write, the reader runs dry again
-/// and again. A target smaller than one read takes is raised to that, which leaves no such room.
+/// The *target* is what protects against gaps: the frames a start leaves waiting. It follows from
+/// two things the caller knows: the longest write, given to
+/// [`follow`](crate::ReadEnd::follow), and the longest read, given to
+/// [`prepare`](FollowingEnd::prepare). [`following_capacity`] says how it is made up and what the
+/// queue must hold, and `prepare` refuses a smaller queue with [`QueueError::TooSmall`], which says
+/// the size needed.
 ///
-/// The queue's capacity must hold the target, the resampler's window and one block. A smaller
-/// queue is refused with [`QueueError::TooSmall`], which says the size needed. Leave room for one
-/// write above the target too, or the queue may never reach it.
+/// The 5 ms on each side are shared by the drift that adds up before the steering has found it and
+/// by how late the two callbacks come, so late callbacks can bring a gap or a push that finds no
+/// room. For more reserve, give a longer write.
 ///
 /// # Reads longer than prepared
 ///
-/// A read longer than the block given to [`prepare`](FollowingEnd::prepare) is made in pieces of
-/// that block, with the speed set once for the whole read.
+/// A read longer than `prepare` was given is made in pieces of that length, with the speed set
+/// once for the whole read.
 ///
-/// A read longer than any before raises the target: it takes what that read takes, and keeps above
-/// it what your target had above a read of `block`, so that a write still fits. The queue then
-/// fills to the new target in silence, as at the start, which is longer than the read by that room.
-/// The target stays raised, and the [lead](FollowReadings::lead) grows with it, so later audio is
-/// that much older. If the queue cannot hold it, the read fails with [`ReadError::TooLong`].
+/// A read longer than any before raises the target, by the same rule as `prepare` made it. A reader
+/// that is playing is then silent until the queue has the new target, one gap counted in the
+/// [losses](FollowReadings::losses), and gives sound from there as after any start: the
+/// [lead](FollowReadings::lead) rises, and later audio is that much older. Reads that grow a little
+/// each time bring a gap each time, so give `prepare` the longest. A read for which the queue holds
+/// less than [`following_capacity`] says fails with [`ReadError::TooLong`].
 ///
 /// # Examples
 ///
@@ -414,7 +486,7 @@ impl Cursor {
 ///
 /// let rate = SampleRate::HZ_48000;
 /// let (mut writer, end) = queue::<f32>(ChannelMap::MONO, Samples::new(8192), rate)?;
-/// let mut end = end.follow(Samples::new(1024)); // the target
+/// let mut end = end.follow(Samples::new(1024)); // the longest write
 /// let readings = end.readings();
 /// let mut reader = end.prepare(rate, Samples::new(64))?;
 /// let mut out = PlanesBuf::zero(ChannelMap::MONO.channels(), Samples::new(64));
@@ -474,7 +546,7 @@ impl Cursor {
 ///
 /// For the first second it reads without steering. The average fill of that second is what it keeps
 /// from then on, so the delay stays where the start put it. That average is under the target by
-/// about half a write and half a callback, which is why the target covers both.
+/// about half a write and half a read, which the burst in the target covers.
 ///
 /// # Running out
 ///
@@ -488,7 +560,8 @@ impl Cursor {
 /// 2048 frames and the default bandwidth.
 ///
 /// If the queue runs out twice within that first second, the next start keeps the target itself
-/// and steers at once. That raises the average fill and learns the drift.
+/// and steers at once. That is for a writer further from the reader's speed than the steering
+/// follows: it can run the queue dry within a second every time, and would never be steered.
 ///
 /// # Steering
 ///
@@ -508,15 +581,15 @@ pub struct FollowReader<F: Float + rubato::Sample> {
     controller: FillController,
     /// The fill a start waits for.
     target: Samples,
-    /// What the target has above a read of `block`: the room left for writes, which a longer read
-    /// keeps.
-    room: Samples,
+    rate: SampleRate,
+    /// The longest write, as [`follow`](crate::ReadEnd::follow) was given it.
+    longest_write: Samples,
+    /// The longest read so far, in output frames: `prepare`'s at first.
+    longest_read: usize,
     /// The most output frames the resampler makes at once.
     block: usize,
     /// The frames the queue holds when full.
     capacity: Samples,
-    /// The most input frames one piece of a read takes.
-    input_max: usize,
     /// The starts in a row whose queue ran dry before the controller had a set point.
     cut_short: u8,
     lead: GaugeWriter<u64>,
@@ -549,8 +622,8 @@ impl<F: Float + rubato::Sample> FollowReader<F> {
     /// # Errors
     ///
     /// Returns [`ReadError::Width`] if `out` has another number of channels than the queue, and
-    /// [`ReadError::TooLong`] if the queue cannot hold what a read of this length takes. `out` is
-    /// silenced, and nothing is taken from the queue.
+    /// [`ReadError::TooLong`] for a read longer than prepared for if the queue holds less than
+    /// [`following_capacity`] says for it. `out` is silenced, and nothing is taken from the queue.
     ///
     /// # Examples
     ///
@@ -672,30 +745,29 @@ impl<F: Float + rubato::Sample> FollowReader<F> {
         Ok(())
     }
 
-    /// Raises the target for a read of `frames` longer than any it covers: what that read takes,
-    /// and above it the room the target had above a read of `block`, so that a write still fits.
-    /// The queue then fills to it again.
+    /// Raises the target for a read of `frames` longer than any before, by the rule `prepare`
+    /// made it with. A reader that is playing starts again at the new target.
     fn raise_target(&mut self, frames: usize) -> Result<(), ReadError> {
-        let target = Samples::new(frames_taken(frames).get().saturating_add(self.room.get()));
-        if target <= self.target {
+        if frames <= self.longest_read {
             return Ok(());
         }
-        let need = Samples::new(target.get().saturating_add(self.input_max));
+        let need = following_capacity(self.rate, Samples::new(frames), self.longest_write);
         if need > self.capacity {
             return Err(ReadError::TooLong {
                 need,
                 have: self.capacity,
             });
         }
+        self.longest_read = frames;
+        let target = target_for(self.rate, frames, self.longest_write);
         self.target = target;
         self.cut_short = 0;
-        self.controller.restart();
-        self.lead.set((target + OUTPUT_DELAY).get() as u64);
         if self.state == State::Playing {
             self.end_position();
             self.resampler.reset();
             self.state = State::Filling { lost: true };
         }
+        self.lead.set((target + OUTPUT_DELAY).get() as u64);
         Ok(())
     }
 
