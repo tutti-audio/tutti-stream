@@ -7,7 +7,7 @@ use tutti_units::{Frame, SampleRate, Samples};
 use crate::convert::{Blocks, blocks, gcd, hertz};
 use crate::{AudioSource, ConversionError};
 
-/// A [`AudioSource`] read at another sample rate than its own, such as a file at 44.1 kHz in a
+/// An [`AudioSource`] read at another sample rate than its own, such as a file at 44.1 kHz in a
 /// session at 48 kHz.
 ///
 /// It is a source like any other: its [`spec`](AudioSource::spec) has the new rate, its frames are

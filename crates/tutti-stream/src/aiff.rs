@@ -10,7 +10,7 @@ use tutti_units::{Frame, Samples};
 use crate::pcm::{CHUNK, converted, scratch};
 use crate::{AudioSource, OpenError};
 
-/// A [`AudioSource`] of `F` over an AIFF file.
+/// An [`AudioSource`] of `F` over an AIFF file.
 ///
 /// It reads from any seekable reader, such as a file. Integer samples are read by full scale, and
 /// `F` floats as they are.

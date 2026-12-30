@@ -8,7 +8,7 @@ use tutti_wav::{WavSample, WriteError, Writer};
 
 use crate::AudioSink;
 
-/// A [`AudioSink`] that writes a float WAV file.
+/// An [`AudioSink`] that writes a float WAV file.
 ///
 /// Use it to keep a copy of a recording converted to your program's sample rate. A
 /// [`WavSource`](crate::WavSource) of the same float type reads it back frame for frame.

@@ -7,7 +7,7 @@ use tutti_units::{Frame, Samples};
 
 use crate::AudioSource;
 
-/// A [`AudioSource`] over audio in memory.
+/// An [`AudioSource`] over audio in memory.
 ///
 /// It shares the audio, so a clone does not copy it. Use it for audio short enough to keep in
 /// memory, or to stand in for a file in a test.

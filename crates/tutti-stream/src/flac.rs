@@ -10,7 +10,7 @@ use crate::open::refuse_later_parts;
 use crate::pcm::{CHUNK, converted, scratch};
 use crate::{AudioSource, OpenError};
 
-/// A [`AudioSource`] over a FLAC file.
+/// An [`AudioSource`] over a FLAC file.
 ///
 /// It reads from any seekable reader, such as a file. Its integer samples are read by full scale,
 /// as either float.
