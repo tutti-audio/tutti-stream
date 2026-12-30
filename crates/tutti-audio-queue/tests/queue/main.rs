@@ -9,6 +9,7 @@ mod long;
 mod position;
 mod prepare;
 mod support;
+mod threads;
 
 #[global_allocator]
 static ALLOCATOR: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
