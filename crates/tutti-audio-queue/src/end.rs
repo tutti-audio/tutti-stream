@@ -11,15 +11,12 @@ use tutti_units::{SampleRate, Samples};
 /// Creates a queue for the channels of `map`: its writer and its reading end.
 ///
 /// The queue holds `capacity` frames. `rate` is the sample rate it is written at, and its reader
-/// runs at the same. This allocates.
+/// runs at the same. This allocates, and like any allocation it aborts the process if there is not
+/// the memory.
 ///
 /// # Errors
 ///
 /// Returns [`QueueError::TooLarge`] for a queue of more bytes than memory can address.
-///
-/// # Panics
-///
-/// Aborts, as any allocation does, if there is not the memory for a queue that large.
 ///
 /// # Examples
 ///

@@ -20,7 +20,8 @@ real-time primitives are [tutti-rt](https://github.com/tutti-audio/tutti-rt)'s.
 | 0 | [`tutti-audio-paging`](crates/tutti-audio-paging) | Playing samples too long to keep in memory: pages of their frames in a fixed number of slots, the swap messages that fill and empty them, and the plan of what to load next. No file I/O and no thread. `no_std` (with `alloc`). |
 | 1 | [`tutti-stream`](crates/tutti-stream) | Recorded audio read by position: `AudioSource`, `MemorySource` and the decoders' sources, `ResampledSource` and `Conversion` to another sample rate, and `Feeder` and `VoiceFeeder`, which load pages on one thread for an audio thread to read. It starts no thread. `std`. |
 
-A crate depends only on crates of a lower level.
+A crate depends only on crates of a lower level. `ci/check-layers.sh` checks that, and that the
+table says so.
 
 The adapters of `tutti-stream` over WAV, AIFF, FLAC, MP3 and Ogg Vorbis files are each behind the
 feature of its format, and CI builds each alone.
@@ -81,6 +82,7 @@ cargo test --workspace --all-features --locked
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features --locked
 cargo deny check
 ci/check-revisions.sh Cargo.lock
+ci/check-layers.sh
 ```
 
 `.github/workflows/ci.yml` also lints and tests with no features, builds the crates that are not
