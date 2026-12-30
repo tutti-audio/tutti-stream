@@ -11,6 +11,7 @@ use std::sync::{Arc, MutexGuard};
 use bytemuck::{Pod, Zeroable};
 use tutti_buffers::{ChannelCount, SampleFormat};
 use tutti_rt_lock::Mutex;
+use tutti_stream::Window;
 use tutti_stream::tutti_audio_paging::{AnyPage, PagedSample, SampleId, WindowFilling};
 use tutti_stream::tutti_dsp_sample::FrameAccess;
 use tutti_stream::{
@@ -478,4 +479,38 @@ fn a_feeder_whose_pages_were_dropped_says_so() {
     } = Rig::new(1);
     drop(pages);
     assert_eq!(feeder.fill(), Err(FeedError::ReaderDropped));
+}
+
+/// With every page of a voice sent and not yet answered, a voice that needs more has no slot: the
+/// feeder says it waits for the reader, how long the pages last, and reads after the answers.
+#[test]
+fn the_feeder_waits_for_the_reader_to_answer() {
+    let mut rig = Rig::new(1);
+    let read_until_it_stops = |rig: &mut Rig, sample: u32| {
+        rig.pages.state(0, Some(voice(sample, 45_000)));
+        (0..256)
+            .map(|_| rig.feeder.fill().expect("pages that live"))
+            .find(|filled| !matches!(filled, VoiceFillProgress::PageSent { .. }))
+            .expect("the feeder stops")
+    };
+    let first = read_until_it_stops(&mut rig, 0);
+    assert!(
+        matches!(first, VoiceFillProgress::Complete { .. }),
+        "{first:?}"
+    );
+    // The voice takes one sample after another: each takes slots whose swaps nothing answers,
+    // until the next has none.
+    let mut last = first;
+    for sample in 1..=Window::SLOTS as u32 {
+        last = read_until_it_stops(&mut rig, sample);
+    }
+    assert!(
+        matches!(last, VoiceFillProgress::WaitingForReader { .. }),
+        "{last:?}"
+    );
+    let waiting_for = Window::SLOTS as u32;
+    assert!(!rig.has(0, waiting_for, RESIDENT..45_000 + 2 * LEAD));
+    rig.pages.install();
+    rig.run_dry();
+    assert!(rig.has(0, waiting_for, RESIDENT..45_000 + 2 * LEAD));
 }
