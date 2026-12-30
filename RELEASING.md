@@ -7,6 +7,8 @@ crates.io refuses a crate with a git dependency. Those repositories are released
 The crates here have independent versions. release-plz bumps a crate only when it, or a crate of
 this repository it depends on, changed, and publishes in dependency order.
 
+`release.yml` runs only on a commit of `main` that the `ci` workflow passed, or by hand.
+
 ## Secrets and switches
 
 - `CARGO_REGISTRY_TOKEN` (repository secret): publishes to crates.io.
@@ -19,7 +21,9 @@ this repository it depends on, changed, and publishes in dependency order.
 
 Make these changes in one pull request, before the first release:
 
-1. In the root `Cargo.toml`, replace each `git` + `rev` entry by the published version.
+1. In the root `Cargo.toml`, replace each `git` + `rev` entry by the published version, except
+   `tutti-test-support`: it is `publish = false` upstream and stays a git dev-dependency without a
+   `version`, so cargo strips it from a published manifest.
 2. In `deny.toml`, remove the `allow-git` list.
 3. In `.github/workflows/ci.yml`, remove `continue-on-error` from the `cargo package --workspace`
    step, and the steps that run `ci/check-revisions.sh` and its test.
