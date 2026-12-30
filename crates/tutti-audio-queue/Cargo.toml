@@ -1,0 +1,59 @@
+[package]
+name = "tutti-audio-queue"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "A queue for audio between two threads, which can follow a writer on another clock"
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["audio", "queue", "resampling", "clock-drift", "realtime"]
+categories = ["multimedia::audio"]
+exclude.workspace = true
+
+[package.metadata.tutti]
+# `rubato` needs std.
+std-only = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# `Samples`, `SampleRate`, `Hz`, `Frame`, `Losses` and the derive of the range-checked types.
+tutti-units = { workspace = true, features = ["metrics"] }
+# `ChannelMap`, `Float` and the planar views a read fills; with `audioadapter`, the views are the resampler's buffers.
+tutti-buffers = { workspace = true, features = ["audioadapter"] }
+# `Gauge`, `Counter` and their writers: the readings of the following reader.
+tutti-rt-metrics.workspace = true
+# The cell of `Positions`, whose figures are read as one.
+tutti-rt-seqlock.workspace = true
+# The ring between the two ends, and the one a reader goes back on.
+rtrb.workspace = true
+# `Async`, the sinc resampler of the following reader.
+rubato.workspace = true
+# `NoUninit`, the bound of the value of a gauge, for `ClockRatio`; `Pod`, of the value of the positions' cell.
+bytemuck.workspace = true
+# The `Error` derive of the error types.
+thiserror.workspace = true
+serde = { workspace = true, optional = true }
+
+[features]
+# `Serialize` and `Deserialize` of the settings of this crate and of those below it that it takes.
+# It turns on that of each crate re-exported here.
+serde = ["dep:serde", "tutti-units/serde", "tutti-buffers/serde"]
+
+[dev-dependencies]
+# The `serde` feature's tests.
+serde_json.workspace = true
+# The allocation gate: the test binary installs `AllocDisabler`.
+assert_no_alloc.workspace = true
+# The range contract of `ClockRatio` and `LoopBandwidth`.
+tutti-test-support.workspace = true
+
+[[test]]
+name = "queue"
+path = "tests/queue/main.rs"
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]

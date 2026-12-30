@@ -1,0 +1,94 @@
+//! A queue as it is made: the writer, and the reading end before a reader is chosen.
+
+use crate::lend::Lender;
+use crate::writer::{RingEnd, Writer, ring};
+use crate::{ExactEnd, FollowingEnd, Positions};
+use tutti_buffers::{ChannelMap, Float};
+use tutti_rt_metrics::{Counter, counter};
+use tutti_units::{SampleRate, Samples};
+
+/// Creates a queue for the channels of `map`: its writer and its reading end.
+///
+/// The queue holds `capacity` frames. `rate` is the sample rate it is written at, and its reader
+/// runs at the same. This allocates.
+///
+/// # Examples
+///
+/// See the [crate page](crate#quick-start).
+///
+/// ```
+/// use tutti_audio_queue::queue;
+/// use tutti_audio_queue::tutti_buffers::ChannelMap;
+/// use tutti_audio_queue::tutti_units::{SampleRate, Samples};
+///
+/// let (writer, _end) =
+///     queue::<f32>(ChannelMap::STEREO, Samples::new(4096), SampleRate::HZ_48000);
+/// assert_eq!(writer.remaining_capacity(), Samples::new(4096));
+/// ```
+#[must_use]
+pub fn queue<F: Float>(
+    map: ChannelMap,
+    capacity: Samples,
+    rate: SampleRate,
+) -> (Writer<F>, ReadEnd<F>) {
+    // The reader's writer of the count is opened from this each time a reader is prepared.
+    let (losses, reading) = counter::<Samples>();
+    drop(losses);
+    let (writer, ring) = ring(map, capacity, rate, reading.clone());
+    let end = ReadEnd {
+        map,
+        rate,
+        positions: writer.positions(),
+        ring: Lender::new(ring),
+        losses: reading,
+    };
+    (writer, end)
+}
+
+/// The reading end of a queue, before it is said how it is read.
+///
+/// Call [`exact`](Self::exact) if the reader is on the writer's clock, and
+/// [`follow`](Self::follow) if it is not.
+///
+/// # Examples
+///
+/// See the [crate page](crate#which-reader).
+#[derive(Debug)]
+pub struct ReadEnd<F: Float> {
+    pub(crate) map: ChannelMap,
+    pub(crate) rate: SampleRate,
+    pub(crate) positions: Positions,
+    pub(crate) ring: Lender<RingEnd<F>>,
+    pub(crate) losses: Counter<Samples>,
+}
+
+impl<F: Float> ReadEnd<F> {
+    /// Reads the queue frame for frame, as written.
+    ///
+    /// Take it when the writer keeps pace with the reader: it waits while the queue is full, or
+    /// the same sound card times both.
+    ///
+    /// # Examples
+    ///
+    /// See [`ExactReader`](crate::ExactReader#examples).
+    #[must_use]
+    pub fn exact(self) -> ExactEnd<F> {
+        ExactEnd::new(self)
+    }
+
+    /// Follows the writer's clock, keeping `target` frames waiting.
+    ///
+    /// Take it when the writer runs on a clock of its own, such as a second sound card. See
+    /// [`FollowReader`](crate::FollowReader#choosing-the-target-and-capacity) for the number.
+    ///
+    /// # Examples
+    ///
+    /// See [`FollowReader`](crate::FollowReader#examples).
+    #[must_use]
+    pub fn follow(self, target: Samples) -> FollowingEnd<F>
+    where
+        F: rubato::Sample,
+    {
+        FollowingEnd::new(self, target)
+    }
+}

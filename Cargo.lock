@@ -925,6 +925,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "tutti-audio-queue"
+version = "0.1.0"
+dependencies = [
+ "assert_no_alloc",
+ "bytemuck",
+ "rtrb",
+ "rubato",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tutti-buffers",
+ "tutti-rt-metrics",
+ "tutti-rt-seqlock",
+ "tutti-test-support",
+ "tutti-units",
+]
+
+[[package]]
 name = "tutti-buffers"
 version = "0.1.0"
 source = "git+https://github.com/tutti-audio/tutti-buffers?rev=765206c9556367797281fd84a41c139a659fa195#765206c9556367797281fd84a41c139a659fa195"
@@ -1067,6 +1085,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tutti-test-support"
+version = "0.0.0"
+source = "git+https://github.com/tutti-audio/tutti-units?rev=f0a7c0fdd3444e0ad59b3afc95d71bbbfd9cc3ce#f0a7c0fdd3444e0ad59b3afc95d71bbbfd9cc3ce"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "tutti-units"
 version = "0.1.0"
 source = "git+https://github.com/tutti-audio/tutti-units?rev=f0a7c0fdd3444e0ad59b3afc95d71bbbfd9cc3ce#f0a7c0fdd3444e0ad59b3afc95d71bbbfd9cc3ce"
@@ -1075,6 +1102,7 @@ dependencies = [
  "libm",
  "serde",
  "thiserror",
+ "tutti-rt-metrics",
  "tutti-units-derive",
 ]
 
