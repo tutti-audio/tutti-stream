@@ -32,10 +32,10 @@ enum State {
 ///
 /// let mut late = LateFade::<1>::default();
 /// let mut audio = [1.0f32, 0.0, 0.0];
-/// let replaced = late.apply([&mut audio], &[false, true, true]);
+/// let changed = late.apply([&mut audio], &[false, true, true]);
 /// // The first absent frames are a slide down from the last value.
 /// assert_eq!(audio, [1.0, 63.0 / 64.0, 62.0 / 64.0]);
-/// assert_eq!(replaced, 2);
+/// assert_eq!(changed, 2);
 /// assert!(late.is_sliding());
 /// ```
 ///
@@ -77,7 +77,10 @@ impl<const CHANNELS: usize> LateFade<CHANNELS> {
     /// Changes a block, read with the frames marked in `missing` absent, into what the voice plays.
     ///
     /// `planes` is one slice for each channel, and as many frames are taken as `missing` and every
-    /// plane have. Returns how many frames were replaced by the slide or by silence.
+    /// plane have. Returns how many of the frames put out can differ from the sample's because
+    /// one was late: those of the slide, of the silence, and of the fade back but for its last,
+    /// which is at full level. The sample may be silent at such a frame, so this is an upper
+    /// bound.
     ///
     /// See [`LateFade`] for an example.
     #[inline]
@@ -106,8 +109,8 @@ impl<const CHANNELS: usize> LateFade<CHANNELS> {
                     replaced += 1;
                     (State::Silent, [F::ZERO; CHANNELS])
                 }
-                State::Silent => self.fade(given, 0),
-                State::FadingIn(done) if !absent => self.fade(given, done),
+                State::Silent => self.fade(given, 0, &mut replaced),
+                State::FadingIn(done) if !absent => self.fade(given, done, &mut replaced),
                 State::FadingIn(_) => self.slide(0, &mut replaced),
             };
             self.state = next;
@@ -133,13 +136,19 @@ impl<const CHANNELS: usize> LateFade<CHANNELS> {
 
     /// Frame `done` of the fade in of `given`. A slide that starts from here starts from what
     /// this gave.
-    fn fade<F: Float>(&mut self, given: [F; CHANNELS], done: u8) -> (State, [F; CHANNELS]) {
+    fn fade<F: Float>(
+        &mut self,
+        given: [F; CHANNELS],
+        done: u8,
+        replaced: &mut usize,
+    ) -> (State, [F; CHANNELS]) {
         let gain = F::from_design(f64::from(done + 1) / f64::from(FADE));
         let out = given.map(|value| value * gain);
         self.last = out.map(Into::into);
         if done + 1 == FADE {
             (State::Sounding, out)
         } else {
+            *replaced += 1;
             (State::FadingIn(done + 1), out)
         }
     }

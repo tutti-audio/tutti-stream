@@ -50,7 +50,20 @@ fn a_late_stretch_slides_to_silence_and_fades_back() {
         let (left, right, replaced) = faded(100..200, block);
         assert_eq!(left, expected, "{block}");
         assert_eq!(right, expected.iter().map(|x| x * -0.5).collect::<Vec<_>>());
-        assert_eq!(replaced, 100);
+        assert_eq!(replaced, 163);
+    }
+}
+
+#[test]
+fn every_frame_a_late_stretch_changes_is_counted() {
+    // Gaps longer and shorter than the slide, at the start, and one the signal ends inside of the
+    // fade back from.
+    for absent in [100..200, 100..110, 0..3, 300..320, 390..400] {
+        for block in [1, 64, 400] {
+            let (left, _, replaced) = faded(absent.clone(), block);
+            let changed = left.iter().zip(signal()).filter(|&(a, b)| *a != b).count();
+            assert_eq!(replaced, changed, "{absent:?} {block}");
+        }
     }
 }
 
