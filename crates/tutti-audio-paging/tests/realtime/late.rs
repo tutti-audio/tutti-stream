@@ -2,6 +2,7 @@
 //! blocks.
 
 use tutti_audio_paging::LateFade;
+use tutti_audio_paging::tutti_units::Samples;
 
 /// A rising line, every value of it exact.
 fn signal() -> Vec<f32> {
@@ -29,7 +30,8 @@ fn faded(absent: std::ops::Range<usize>, block: usize) -> (Vec<f32>, Vec<f32>, u
         {
             (*l, *r) = (0.0, 0.0);
         }
-        replaced += assert_no_alloc::assert_no_alloc(|| fade.apply([l, r], m));
+        replaced +=
+            assert_no_alloc::assert_no_alloc(|| fade.apply([l, r], m, Samples::new(m.len())));
     }
     (left, right, replaced)
 }
@@ -82,14 +84,67 @@ fn the_blocks_do_not_change_a_frame() {
 fn a_fade_in_that_is_cut_slides_from_what_it_gave() {
     let mut fade = LateFade::<1>::default();
     let mut one = [1.0_f64; 65];
-    fade.apply([&mut one[..]], &[true; 65]);
+    fade.apply([&mut one[..]], &[true; 65], Samples::new(65));
     assert!(!fade.is_sliding());
     // Sixteen frames of the fade in, the last 16/64, and then absent again.
     let mut up = [1.0_f64; 16];
-    fade.apply([&mut up[..]], &[false; 16]);
+    fade.apply([&mut up[..]], &[false; 16], Samples::new(16));
     assert_eq!(up[15], 0.25);
     let mut down = [0.0_f64; 2];
-    assert_eq!(fade.apply([&mut down[..]], &[true; 2]), 2);
+    assert_eq!(fade.apply([&mut down[..]], &[true; 2], Samples::new(2)), 2);
     assert!(fade.is_sliding());
     assert_eq!(down, [0.25 * 63.0 / 64.0, 0.25 * 62.0 / 64.0]);
+}
+
+/// A sample of 300 frames, not there from frame 100 until the page comes, `short` frames before
+/// its end, or never. Past the end the reader gives silence, and no frame is absent there.
+#[test]
+fn no_frame_past_the_end_is_counted_but_those_of_a_slide() {
+    const END: usize = 300;
+    const FROM: usize = 100;
+    // The counts: `None` is a page that never comes. A page at the end is as none.
+    for (short, want) in [
+        (Some(0), END - FROM),
+        (Some(1), END - 1 - FROM + 1),
+        (Some(10), END - 10 - FROM + 10),
+        (Some(40), END - 40 - FROM + 40),
+        (Some(100), END - 100 - FROM + 63),
+        (None, END - FROM),
+    ] {
+        let comes = END - short.unwrap_or(0);
+        for block in [1, 7, 64, 4_096] {
+            let mut fade = LateFade::<1>::default();
+            let (mut at, mut replaced) = (0, 0);
+            while at < END + 200 {
+                // A block ends where the page comes.
+                let to = if at < comes { comes } else { END + 200 };
+                let frames = block.min(to - at);
+                let within = frames.min(END.saturating_sub(at));
+                let missing: Vec<bool> = (at..at + frames)
+                    .map(|t| (FROM..comes).contains(&t))
+                    .collect();
+                let mut audio: Vec<f32> = (at..at + frames)
+                    .zip(&missing)
+                    .map(|(t, &absent)| if t < END && !absent { 0.5 } else { 0.0 })
+                    .collect();
+                replaced += fade.apply([&mut audio[..]], &missing, Samples::new(within));
+                at += frames;
+            }
+            assert_eq!(
+                replaced, want,
+                "page {short:?} before the end, blocks of {block}"
+            );
+        }
+    }
+}
+
+/// A slide that starts shortly before the end runs on past it, and all 64 of its frames count.
+#[test]
+fn a_slide_counts_past_the_end() {
+    let mut fade = LateFade::<1>::default();
+    let mut audio = [1.0_f32; 100];
+    audio[10..].fill(0.0);
+    let mut missing = [false; 100];
+    missing[8..10].fill(true);
+    assert_eq!(fade.apply([&mut audio[..]], &missing, Samples::new(10)), 64);
 }

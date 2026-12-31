@@ -1,6 +1,7 @@
 //! [`LateFade`]: what a voice gives while the frames it reads are not in memory.
 
 use tutti_buffers::Float;
+use tutti_units::Samples;
 
 /// The frames of a slide to silence, and of the fade back.
 const FADE: u8 = 64;
@@ -28,11 +29,12 @@ enum State {
 /// A sound at a steady 1.0, then two absent frames:
 ///
 /// ```
-/// use tutti_audio_paging::LateFade;
+/// use tutti_audio_paging::{LateFade, tutti_units::Samples};
 ///
 /// let mut late = LateFade::<1>::default();
 /// let mut audio = [1.0f32, 0.0, 0.0];
-/// let changed = late.apply([&mut audio], &[false, true, true]);
+/// // The sample has all three frames.
+/// let changed = late.apply([&mut audio], &[false, true, true], Samples::new(3));
 /// // The first absent frames are a slide down from the last value.
 /// assert_eq!(audio, [1.0, 63.0 / 64.0, 62.0 / 64.0]);
 /// assert_eq!(changed, 2);
@@ -75,16 +77,24 @@ impl<const CHANNELS: usize> LateFade<CHANNELS> {
     }
 
     /// Changes a block, read with the frames marked in `missing` absent, into what the voice plays.
+    /// `within` is how many of the block's frames, from the first, the sample has: the `frames` of
+    /// what `SampleReader::read_from` returned. The rest are past its end, where it is silence.
     ///
     /// `planes` is one slice for each channel, and as many frames are taken as `missing` and every
     /// plane have. Returns how many of the frames put out can differ from the sample's because
     /// one was late: those of the slide, of the silence, and of the fade back but for its last,
     /// which is at full level. The sample may be silent at such a frame, so this is an upper
-    /// bound.
+    /// bound. Past the `within` frames only those of the slide count: the silence and the fade
+    /// back there give the silence the sample has, however long the block is.
     ///
     /// See [`LateFade`] for an example.
     #[inline]
-    pub fn apply<F: Float>(&mut self, mut planes: [&mut [F]; CHANNELS], missing: &[bool]) -> usize {
+    pub fn apply<F: Float>(
+        &mut self,
+        mut planes: [&mut [F]; CHANNELS],
+        missing: &[bool],
+        within: Samples,
+    ) -> usize {
         let frames = planes
             .iter()
             .fold(missing.len(), |n, plane| n.min(plane.len()));
@@ -98,22 +108,21 @@ impl<const CHANNELS: usize> LateFade<CHANNELS> {
         let mut replaced = 0;
         for (at, &absent) in missing.iter().enumerate() {
             let given: [F; CHANNELS] = core::array::from_fn(|c| planes[c][at]);
-            let (next, out) = match self.state {
+            let inside = at < within.get();
+            let (next, out, differs) = match self.state {
                 State::Sounding if !absent => {
                     self.last = given.map(Into::into);
-                    (State::Sounding, given)
+                    (State::Sounding, given, false)
                 }
-                State::Sounding => self.slide(0, &mut replaced),
-                State::Sliding(done) => self.slide(done, &mut replaced),
-                State::Silent if absent => {
-                    replaced += 1;
-                    (State::Silent, [F::ZERO; CHANNELS])
-                }
-                State::Silent => self.fade(given, 0, &mut replaced),
-                State::FadingIn(done) if !absent => self.fade(given, done, &mut replaced),
-                State::FadingIn(_) => self.slide(0, &mut replaced),
+                State::Sounding => self.slide(0),
+                State::Sliding(done) => self.slide(done),
+                State::Silent if absent => (State::Silent, [F::ZERO; CHANNELS], inside),
+                State::Silent => self.fade(given, 0, inside),
+                State::FadingIn(done) if !absent => self.fade(given, done, inside),
+                State::FadingIn(_) => self.slide(0),
             };
             self.state = next;
+            replaced += usize::from(differs);
             for (plane, value) in planes.iter_mut().zip(out) {
                 plane[at] = value;
             }
@@ -121,35 +130,35 @@ impl<const CHANNELS: usize> LateFade<CHANNELS> {
         replaced
     }
 
-    /// Frame `done` of the slide from the last value.
-    fn slide<F: Float>(&mut self, done: u8, replaced: &mut usize) -> (State, [F; CHANNELS]) {
+    /// Frame `done` of the slide from the last value. It differs from the sample's wherever the
+    /// frame is.
+    fn slide<F: Float>(&mut self, done: u8) -> (State, [F; CHANNELS], bool) {
         let gain = F::from_design(f64::from(FADE - 1 - done) / f64::from(FADE));
         let out = self.last.map(|last| F::from_design(last) * gain);
-        *replaced += 1;
         if done + 1 == FADE {
             self.last = [0.0; CHANNELS];
-            (State::Silent, out)
+            (State::Silent, out, true)
         } else {
-            (State::Sliding(done + 1), out)
+            (State::Sliding(done + 1), out, true)
         }
     }
 
     /// Frame `done` of the fade in of `given`. A slide that starts from here starts from what
-    /// this gave.
+    /// this gave. `inside` is whether the sample has this frame: past its end `given` is silence,
+    /// and fading it changes nothing.
     fn fade<F: Float>(
         &mut self,
         given: [F; CHANNELS],
         done: u8,
-        replaced: &mut usize,
-    ) -> (State, [F; CHANNELS]) {
+        inside: bool,
+    ) -> (State, [F; CHANNELS], bool) {
         let gain = F::from_design(f64::from(done + 1) / f64::from(FADE));
         let out = given.map(|value| value * gain);
         self.last = out.map(Into::into);
         if done + 1 == FADE {
-            (State::Sounding, out)
+            (State::Sounding, out, false)
         } else {
-            *replaced += 1;
-            (State::FadingIn(done + 1), out)
+            (State::FadingIn(done + 1), out, inside)
         }
     }
 }
